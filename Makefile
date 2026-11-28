@@ -59,6 +59,12 @@ X402_UPSTREAM_COMMIT := 07c4cafccdb41012fafc2c84252cc5ac1954c810
 # that a bootstrap needs nothing beyond what is already in .cache/.
 BOOTSTRAP_NETWORK ?= bridge
 
+# Runs the "build" script of the package in the current directory, as its package.json defines
+# it, with the package's own tools on PATH. For use inside a single-quoted sh -c in the container.
+# It does not go through pnpm, whose pre-run dependency check tries to reinstall.
+X402_PACKAGE_BUILD = PATH="$$PWD/node_modules/.bin:$$PATH" \
+	sh -euc "$$(node -p "require(\"./package.json\").scripts.build")"
+
 # Docker creates a missing bind-mount point as root. Creating both ends first keeps every file in
 # the checkout owned by the invoking user.
 X402_MOUNT_POINTS = mkdir -p "$(X402_NODE_MODULES_DIR)" "$(PNPM_STORE_DIR)" \
@@ -214,7 +220,7 @@ x402-core-build:
 		-v "$(PROJECT_DIR):/workspace" \
 		-v "$(X402_NODE_MODULES_DIR):$(X402_WORKSPACE_DIR)/node_modules" \
 		-w $(X402_WORKSPACE_DIR)/packages/core $(NODE_IMAGE) \
-		$(PNPM) run build
+		sh -euc '$(X402_PACKAGE_BUILD)'
 
 # A shallow submodule clone does not contain the upstream commit. This uses host git.
 x402-upstream-commit:
@@ -337,13 +343,17 @@ x402-lint:
 	@$(X402_RUNNER) node_modules/.bin/eslint $(X402_SPLIT_FILES)
 
 # Builds the package as it is published, which is what produces the split/client, split/server and
-# split/facilitator entry points declared in its package.json.
-x402-build:
-	@$(X402_RUNNER) sh -euc 'node_modules/.bin/tsup --silent; \
+# split/facilitator entry points declared in its package.json. It runs the package's own build
+# script, so it gets the memory limit and the declaration-mirroring step upstream uses.
+x402-build: x402-status
+	@$(X402_RUNNER) sh -euc '$(X402_PACKAGE_BUILD) >/tmp/x402-build.log 2>&1 \
+		  || { cat /tmp/x402-build.log; exit 1; }; \
 		for entry in client server facilitator; do \
-		  test -f "dist/esm/split/$$entry/index.mjs" && test -f "dist/esm/split/$$entry/index.d.mts" \
-		    && test -f "dist/cjs/split/$$entry/index.js" \
-		    || { echo "the build did not produce the split/$$entry entry point"; exit 1; }; \
+		  for file in esm/split/$$entry/index.mjs esm/split/$$entry/index.d.mts \
+		              cjs/split/$$entry/index.js cjs/split/$$entry/index.d.ts; do \
+		    test -f "dist/$$file" \
+		      || { echo "the build did not produce dist/$$file"; exit 1; }; \
+		  done; \
 		done; echo "x402 EVM package built with the split entry points."'
 
 x402-format:
