@@ -1,0 +1,33 @@
+[profile.default]
+src = "contracts/src"
+test = "contracts/test"
+out = "dist/foundry"
+cache_path = ".cache/foundry"
+libs = []
+solc = "/workspace/.cache/tools/solc/0.8.30/solc"
+auto_detect_solc = false
+offline = true
+optimizer = true
+optimizer_runs = 1000000
+evm_version = "paris"
+# Canonical CREATE2 bytecode must not change when comments or source metadata change.
+bytecode_hash = "none"
+cbor_metadata = false
+ffi = false
+fs_permissions = [
+  { access = "read", path = "./vendor/onchain/ethereum" },
+  { access = "read", path = "./vectors" },
+  { access = "read", path = "./deployments" },
+]
+
+[fmt]
+line_length = 100
+tab_width = 4
+bracket_spacing = true
+int_types = "long"
+
+[lint]
+# The linter does not currently recognize this contract's custom storage-based guard. A malicious
+# token reentry attempt is covered explicitly by the test suite.
+exclude_lints = ["reentrancy-no-eth"]
+

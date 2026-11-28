@@ -1,0 +1,3 @@
+[submodule "forks/x402"]
+	path = forks/x402
+	url = https://github.com/mai-lam-labs/fork-x402.git

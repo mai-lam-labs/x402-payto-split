@@ -1,0 +1,12 @@
+{
+  "number": 2886,
+  "state": "open",
+  "headRepo": "cipherwebllc/x402",
+  "headRef": "spec/eip3009-forwarder-split",
+  "headSha": "f015d140edb1053afbeda5e14caf88685c7f4a8d",
+  "path": "specs/schemes/exact/scheme_exact_evm_forwarder_split.md",
+  "snapshot": "SPECIFICATION-v3.md",
+  "raw": "https://raw.githubusercontent.com/cipherwebllc/x402/f015d140edb1053afbeda5e14caf88685c7f4a8d/specs/schemes/exact/scheme_exact_evm_forwarder_split.md",
+  "bytes": 17146,
+  "sha256": "77d707049bb4afa51a6fe18e8c0bced96e7ac0f54e871e6363c5f4f12f1efe08"
+}

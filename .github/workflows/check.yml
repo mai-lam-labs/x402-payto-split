@@ -1,0 +1,55 @@
+name: check
+
+# Runs the same commands a developer runs. `make bootstrap` is the only step that uses the network;
+# everything after it runs in the pinned container with networking disabled.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository and the x402 fork
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      # Downloads, extracted tools, the pnpm store and the workspace's node_modules. The key
+      # changes whenever a pin or the lockfile changes.
+      - name: Restore the bootstrap cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: bootstrap-${{ runner.os }}-${{ hashFiles('Makefile', 'forks/x402/typescript/pnpm-lock.yaml') }}
+
+      - name: Show what the bootstrap will fetch
+        run: make bootstrap-plan
+
+      - name: Bootstrap (network)
+        run: make bootstrap
+
+      - name: Check (offline)
+        run: make check
+
+      - name: Reproduce the stranding problem of PR 2886 (offline)
+        run: make repro-stranding
+
+      - name: Fail if the run changed any tracked file
+        run: |
+          git status --short
+          git -C forks/x402 status --short
+          test -z "$(git status --porcelain --untracked-files=no)"
+          test -z "$(git -C forks/x402 status --porcelain)"

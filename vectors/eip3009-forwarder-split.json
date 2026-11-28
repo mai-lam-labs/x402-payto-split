@@ -1,0 +1,88 @@
+{
+  "scheme": "split",
+  "canonicalDeployment": false,
+  "deploymentStatus": "provisional",
+  "description": "Reference vector for the split scheme with an EOA payer and a v, r, s signature, using the provisional forwarder address.",
+  "privateKey": "0x00000000000000000000000000000000000000000000000000000000000a11ce",
+  "commitVersion": "0x9709544c3de89b1f7a91a80a7b677cfd08140e745f1c5e55d93c1c6d1b132132",
+  "paymentRequirements": {
+    "scheme": "split",
+    "network": "eip155:8453",
+    "amount": "5010000",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0x2222222222222222222222222222222222222222",
+    "maxTimeoutSeconds": 3600,
+    "extra": {
+      "name": "USD Coin",
+      "version": "2",
+      "feeRecipient": "0x3333333333333333333333333333333333333333",
+      "feeAmount": "10000",
+      "signatureFormat": "vrs"
+    }
+  },
+  "commitment": {
+    "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "from": "0xe05fcC23807536bEe418f142D19fa0d21BB0cfF7",
+    "merchant": "0x2222222222222222222222222222222222222222",
+    "merchantValue": "5000000",
+    "feeReceiver": "0x3333333333333333333333333333333333333333",
+    "feeValue": "10000",
+    "validAfter": "1700000000",
+    "validBefore": "1700003600",
+    "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "chainId": "8453",
+    "forwarder": "0x2Bb6cd32C422fC870F43CaCA05348C98D7CaE9AD"
+  },
+  "nonce": "0x7c8d3990d6b0c2e2a8d1db6fa0b0790bc43029afcba2c751a8d4d0f998e3bab9",
+  "typedData": {
+    "domain": {
+      "name": "USD Coin",
+      "version": "2",
+      "chainId": 8453,
+      "verifyingContract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+    },
+    "primaryType": "ReceiveWithAuthorization",
+    "message": {
+      "from": "0xe05fcC23807536bEe418f142D19fa0d21BB0cfF7",
+      "to": "0x2Bb6cd32C422fC870F43CaCA05348C98D7CaE9AD",
+      "value": "5010000",
+      "validAfter": "1700000000",
+      "validBefore": "1700003600",
+      "nonce": "0x7c8d3990d6b0c2e2a8d1db6fa0b0790bc43029afcba2c751a8d4d0f998e3bab9"
+    },
+    "digest": "0x1724d8d2d3db2027aaa41a350ff9223744533f19dc845422005ce756e689b9d1",
+    "signature": "0x9df30f295beda58d2799c7dd21521e6dad88a16652f8af692965e68c55b937f76787ccb021d38867e5d5e1ab9d4450970e122c76c4afb2d45f2361d71e4503221b"
+  },
+  "signatureFormat": "vrs",
+  "settlementCalldata": "0x701a662c000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000e05fcc23807536bee418f142d19fa0d21bb0cff7000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000004c4b4000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000006553f100000000000000000000000000000000000000000000000000000000006553ff100102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20000000000000000000000000000000000000000000000000000000000000001b9df30f295beda58d2799c7dd21521e6dad88a16652f8af692965e68c55b937f76787ccb021d38867e5d5e1ab9d4450970e122c76c4afb2d45f2361d71e450322",
+  "paymentPayload": {
+    "x402Version": 2,
+    "accepted": {
+      "scheme": "split",
+      "network": "eip155:8453",
+      "amount": "5010000",
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "payTo": "0x2222222222222222222222222222222222222222",
+      "maxTimeoutSeconds": 3600,
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "feeRecipient": "0x3333333333333333333333333333333333333333",
+        "feeAmount": "10000",
+        "signatureFormat": "vrs"
+      }
+    },
+    "payload": {
+      "authorization": {
+        "from": "0xe05fcC23807536bEe418f142D19fa0d21BB0cfF7",
+        "to": "0x2Bb6cd32C422fC870F43CaCA05348C98D7CaE9AD",
+        "value": "5010000",
+        "validAfter": "1700000000",
+        "validBefore": "1700003600",
+        "nonce": "0x7c8d3990d6b0c2e2a8d1db6fa0b0790bc43029afcba2c751a8d4d0f998e3bab9",
+        "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+      },
+      "signature": "0x9df30f295beda58d2799c7dd21521e6dad88a16652f8af692965e68c55b937f76787ccb021d38867e5d5e1ab9d4450970e122c76c4afb2d45f2361d71e4503221b"
+    }
+  }
+}

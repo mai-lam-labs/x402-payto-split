@@ -1,0 +1,87 @@
+{
+  "scheme": "split",
+  "canonicalDeployment": false,
+  "deploymentStatus": "provisional",
+  "description": "Reference vector for the split scheme with a contract-wallet payer and the bytes signature format. The signature is 65 opaque bytes that are not an ECDSA signature: it is valid only if the payer's wallet accepts it for the digest, and its length must not select the v, r, s overload.",
+  "commitVersion": "0x9709544c3de89b1f7a91a80a7b677cfd08140e745f1c5e55d93c1c6d1b132132",
+  "paymentRequirements": {
+    "scheme": "split",
+    "network": "eip155:8453",
+    "amount": "5010000",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0x2222222222222222222222222222222222222222",
+    "maxTimeoutSeconds": 3600,
+    "extra": {
+      "name": "USD Coin",
+      "version": "2",
+      "feeRecipient": "0x3333333333333333333333333333333333333333",
+      "feeAmount": "10000",
+      "signatureFormat": "bytes"
+    }
+  },
+  "commitment": {
+    "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "from": "0x1271127112711271127112711271127112711271",
+    "merchant": "0x2222222222222222222222222222222222222222",
+    "merchantValue": "5000000",
+    "feeReceiver": "0x3333333333333333333333333333333333333333",
+    "feeValue": "10000",
+    "validAfter": "1700000000",
+    "validBefore": "1700003600",
+    "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "chainId": "8453",
+    "forwarder": "0x2Bb6cd32C422fC870F43CaCA05348C98D7CaE9AD"
+  },
+  "nonce": "0x644aeaaf8cd19c1b69f0d2547d33721df192e01100ccd7b82d5e39105f23faaa",
+  "typedData": {
+    "domain": {
+      "name": "USD Coin",
+      "version": "2",
+      "chainId": 8453,
+      "verifyingContract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+    },
+    "primaryType": "ReceiveWithAuthorization",
+    "message": {
+      "from": "0x1271127112711271127112711271127112711271",
+      "to": "0x2Bb6cd32C422fC870F43CaCA05348C98D7CaE9AD",
+      "value": "5010000",
+      "validAfter": "1700000000",
+      "validBefore": "1700003600",
+      "nonce": "0x644aeaaf8cd19c1b69f0d2547d33721df192e01100ccd7b82d5e39105f23faaa"
+    },
+    "digest": "0x90969e16dd31edf864170ee13b858d08f8b14419fba5826d434f5d7c88f99f64",
+    "signature": "0xababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"
+  },
+  "signatureFormat": "bytes",
+  "settlementCalldata": "0x95abdd9e000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda029130000000000000000000000001271127112711271127112711271127112711271000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000004c4b4000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000006553f100000000000000000000000000000000000000000000000000000000006553ff100102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2000000000000000000000000000000000000000000000000000000000000001400000000000000000000000000000000000000000000000000000000000000041ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab00000000000000000000000000000000000000000000000000000000000000",
+  "paymentPayload": {
+    "x402Version": 2,
+    "accepted": {
+      "scheme": "split",
+      "network": "eip155:8453",
+      "amount": "5010000",
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "payTo": "0x2222222222222222222222222222222222222222",
+      "maxTimeoutSeconds": 3600,
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "feeRecipient": "0x3333333333333333333333333333333333333333",
+        "feeAmount": "10000",
+        "signatureFormat": "bytes"
+      }
+    },
+    "payload": {
+      "authorization": {
+        "from": "0x1271127112711271127112711271127112711271",
+        "to": "0x2Bb6cd32C422fC870F43CaCA05348C98D7CaE9AD",
+        "value": "5010000",
+        "validAfter": "1700000000",
+        "validBefore": "1700003600",
+        "nonce": "0x644aeaaf8cd19c1b69f0d2547d33721df192e01100ccd7b82d5e39105f23faaa",
+        "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+      },
+      "signature": "0xababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"
+    }
+  }
+}
