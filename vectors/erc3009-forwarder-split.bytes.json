@@ -2,7 +2,7 @@
   "scheme": "split",
   "canonicalDeployment": false,
   "deploymentStatus": "provisional",
-  "description": "Reference vector for the split scheme with a contract-wallet payer and the bytes signature format. The signature is 65 opaque bytes that are not an ECDSA signature: it is valid only if the payer's wallet accepts it for the digest, and its length must not select the v, r, s overload.",
+  "description": "Reference vector for the split scheme with a contract-wallet payer and the eip3009-bytes asset transfer method. The signature is 65 opaque bytes that are not an ECDSA signature: it is valid only if the payer's wallet accepts it for the digest, and its length must not select the v, r, s overload.",
   "paymentRequirements": {
     "scheme": "split",
     "network": "eip155:8453",
@@ -15,7 +15,7 @@
       "version": "2",
       "feeRecipient": "0x3333333333333333333333333333333333333333",
       "feeAmount": "10000",
-      "signatureFormat": "bytes",
+      "assetTransferMethod": "eip3009-bytes",
       "forwarder": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5"
     }
   },
@@ -52,7 +52,7 @@
     "digest": "0x8d7ae34e0fb9bd266a7acbc1627822e03272c5820835ebad23834abf8b8a1f48",
     "signature": "0xababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"
   },
-  "signatureFormat": "bytes",
+  "assetTransferMethod": "eip3009-bytes",
   "settlementCalldata": "0x3f810630000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda029130000000000000000000000001271127112711271127112711271127112711271000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000004c4b4000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000006553f100000000000000000000000000000000000000000000000000000000006553ff100102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2000000000000000000000000000000000000000000000000000000000000001400000000000000000000000000000000000000000000000000000000000000041ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab00000000000000000000000000000000000000000000000000000000000000",
   "paymentPayload": {
     "x402Version": 2,
@@ -68,7 +68,7 @@
         "version": "2",
         "feeRecipient": "0x3333333333333333333333333333333333333333",
         "feeAmount": "10000",
-        "signatureFormat": "bytes",
+        "assetTransferMethod": "eip3009-bytes",
         "forwarder": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5"
       }
     },

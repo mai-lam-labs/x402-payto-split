@@ -7,8 +7,8 @@ would be an optional addition to the EVM binding.
 ## Problem
 
 A resource server names the fee when it issues the `402`, before it knows who will pay. For the
-`bytes` signature format, what a settlement costs depends on the payer's wallet, and the
-facilitator learns that only when it simulates the payment at `/verify`. A schedule can allow for
+`eip3009-bytes` asset transfer method, what a settlement costs depends on the payer's wallet, and
+the facilitator learns that only when it simulates the payment at `/verify`. A schedule can allow for
 this with a fixed margin, and for most payments that is enough.
 
 When it is not enough, the facilitator declines with `invalid_split_evm_fee_not_accepted`. The
@@ -22,7 +22,7 @@ as the binding already describes.
 1. **The facilitator says what it would accept.** A facilitator that declines a payment with
    `invalid_split_evm_fee_not_accepted` at `/verify` MAY include `extra.feeAmount` in its
    response: the fee, as a uint256 decimal string in base units of the asset, that it would accept
-   for this payer, asset and signature format. It is a statement about now, not a commitment.
+   for this payer, asset and asset transfer method. It is a statement about now, not a commitment.
 2. **The resource server may quote it.** In the `402` that follows, the resource server MAY issue
    a requirement with that fee: `extra.feeAmount` is the requoted fee, and `amount` is raised by
    the same difference, so the merchant's amount is unchanged. It MAY decline to requote, and MAY
@@ -42,7 +42,7 @@ does. It sees the higher total, and it MAY refuse.
 
 ## Example
 
-The merchant's price is 5,000,000. The facilitator's schedule suggests 25,000 for `bytes`.
+The merchant's price is 5,000,000. The facilitator's schedule suggests 25,000 for `eip3009-bytes`.
 
 1. The resource server issues `amount: "5025000"`, `extra.feeAmount: "25000"`. A contract wallet
    pays.
@@ -100,7 +100,7 @@ These are observations about the TypeScript SDK at the commit this repository bu
 
 ## Alternatives
 
-- **A larger fixed margin for `bytes`.** This is what the scheme does today and it stays the
+- **A larger fixed margin for `eip3009-bytes`.** This is what the scheme does today and it stays the
   default. Every payer with a cheap wallet pays for the expensive ones, and some wallets will
   still exceed any margin.
 - **The resource server remembers the quote for a payer.** It works with the core as it is, at
@@ -108,7 +108,7 @@ These are observations about the TypeScript SDK at the commit this repository bu
 - **Make `amount` the merchant's price, with the fee on top.** The fee would then be a key of
   `extra` that a scheme can already exempt from matching. But `amount` is what the client pays
   everywhere else in x402.
-- **A signature format for each kind of wallet,** each with its own schedule. It needs every
+- **An asset transfer method for each kind of wallet,** each with its own schedule. It needs every
   wallet kind to be named in advance.
 
 ## Open questions

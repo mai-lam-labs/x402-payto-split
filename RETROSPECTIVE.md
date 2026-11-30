@@ -149,7 +149,7 @@ Open questions 2 and 3 of #937, and the subject of #1016.
 
 - **The fee is an absolute amount fixed for each payment.** It is not a share, so it can track a
   cost that does not depend on the payment's size.
-- **A facilitator suggests the figure in `/supported`.** For each token and signature format it
+- **A facilitator suggests the figure in `/supported`.** For each token and asset transfer method it
   publishes a schedule of `flatFee`, `bps`, `minFee` and `maxFee`, the field names of #1016. The
   server computes the fee from it. The schedule is a suggestion: the facilitator still decides at
   verification and at settlement.
@@ -242,13 +242,13 @@ Everything the two reviews of #2886 asked for is carried into `split`:
 | `intentSalt` | Random; zero is rejected | An opaque `bytes32` chosen by the client; every value is valid |
 | On-chain binding check | Read `token()`, `feeReceiver()` and `COMMIT_VERSION()` from the forwarder | Compare the forwarder's runtime code with the code the facilitator expects |
 | Interface detection | None | ERC-165, with the identifier of the two `settle` overloads |
-| Signature entry point | `v, r, s` | `v, r, s` and opaque `bytes`, selected by `extra.signatureFormat` |
+| Signature entry point | `v, r, s` | `v, r, s` and opaque `bytes`, selected by `extra.assetTransferMethod` |
 | Event | `from` and `nonce` indexed | `token`, `merchant` and `feeReceiver` indexed |
 | Zero fee | Not addressed | `feeAmount` MAY be zero |
 | Fee recipient | Fixed in the forwarder's constructor | An address, or the zero address for whoever submits the settlement |
 | Fee acceptance | Not addressed | Facilitator policy, at verification and at settlement |
 | Simulation | SHOULD | MUST |
-| Facilitator advertisement | None | `/supported` entry for the scheme, carrying the forwarder, the fee recipient and, for each token and signature format, a suggested fee schedule |
+| Facilitator advertisement | None | `/supported` entry for the scheme, carrying the forwarder, the fee recipient and, for each token and asset transfer method, a suggested fee schedule |
 | Error codes | None | Namespaced `invalid_split_evm_*` |
 | Deterministic deployment | Not specified | For the reference implementation: Arachnid factory, zero salt, exact metadata-free initcode |
 

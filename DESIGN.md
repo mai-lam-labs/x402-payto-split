@@ -8,7 +8,7 @@ reviews the earlier proposals.
 ## Target flow
 
 1. The facilitator advertises the `split` scheme in `/supported`: the forwarder it settles
-   through, where it wants its fee paid, and the tokens and signature formats it accepts with a
+   through, where it wants its fee paid, and the tokens and asset transfer methods it accepts with a
    suggested fee schedule for each.
 2. The server takes the merchant's price, computes the fee from that schedule, and issues a
    requirement with `scheme: "split"`. `payTo` is the merchant, `amount` is the total, and `extra`
@@ -33,7 +33,7 @@ and leaves everything else open.
   it out, with the merchant receiving at least its committed amount
   ([Invariants](scheme_split_evm.md#invariants)).
 - **What a facilitator advertises.** The forwarder it settles through and the tokens and
-  signature formats it accepts, in `/supported`. A resource server issues nothing beyond that.
+  asset transfer methods it accepts, in `/supported`. A resource server issues nothing beyond that.
 - **What a facilitator's answers mean.** A payment it reports valid satisfies the verification
   rules, and a payment it reports settled was settled by the forwarder.
 
@@ -140,16 +140,17 @@ The contract exposes two settlement entry points:
 The second path does not make smart-wallet support universal. It is an asset capability and must
 be verified using the token's behavior, normally by simulating the exact settlement call.
 
-A requirement declares `extra.signatureFormat` as either `vrs` or `bytes`. The
-facilitator calls that exact overload and rejects a format it does not list for the asset. It
-never infers the overload from signature length: an opaque ERC-1271
-signature can itself be 65 bytes. A validated bytes-capable token may use the bytes path for either
-EOAs or contract wallets; a standard-only ERC-3009 token uses `vrs`.
+A requirement declares `extra.assetTransferMethod` as either `eip3009` or `eip3009-bytes`, the
+field `exact` uses to select among its payload formats. The facilitator calls that exact overload
+and rejects a method it does not list for the asset. It never infers the overload from signature
+length: an opaque ERC-1271 signature can itself be 65 bytes. A validated bytes-capable token may
+use `eip3009-bytes` for either EOAs or contract wallets; a standard-only ERC-3009 token uses
+`eip3009`.
 
-A `vrs` signature is 65 bytes: `r`, `s`, then `v`. The SDK passes all three to the forwarder
+An `eip3009` signature is 65 bytes: `r`, `s`, then `v`. The SDK passes all three to the forwarder
 unchanged. Which values are acceptable, including a high `s` or an unusual `v`, is the token's
 decision, and the simulation of the settlement call is the authoritative check. The reference
-facilitator also recovers the signer of a `vrs` signature off chain, which the specification
+facilitator also recovers the signer of an `eip3009` signature offchain, which the specification
 permits but does not require, so that a signature from the wrong key is refused before any chain
 call.
 
@@ -225,10 +226,10 @@ chain, with every recipient already holding USDC. Measured on 2026-11-29 on the 
 | Settlement | Prague | Amsterdam |
 |---|---|---|
 | Plain `exact`: `transferWithAuthorization` to the merchant | 85,421 | 183,241 |
-| `split`, `vrs`, named fee recipient | 115,851 | 221,471 |
-| `split`, `vrs`, fee paid to the submitter | 115,603 | 221,223 |
-| `split`, `vrs`, zero fee | 104,908 | 203,328 |
-| `split`, `bytes`, named fee recipient (EOA payer) | 116,407 | 222,027 |
+| `split`, `eip3009`, named fee recipient | 115,851 | 221,471 |
+| `split`, `eip3009`, fee paid to the submitter | 115,603 | 221,223 |
+| `split`, `eip3009`, zero fee | 104,908 | 203,328 |
+| `split`, `eip3009-bytes`, named fee recipient (EOA payer) | 116,407 | 222,027 |
 
 A `split` settlement with a fee costs about 30,400 gas more than a plain `exact` one under Prague,
 and about 38,200 more under Amsterdam. The reentrancy guard accounts for 2,334 of that under both
@@ -249,9 +250,9 @@ Three things follow from that:
   server that wants a margin against a rising gas price adds it to the fee. Charging less than
   the ceiling needs a forwarder built to do so.
 - **The fee is chosen before the payer is known.** The resource server sets it when it issues the
-  `402`. The signature format is known, because each entry in `accepts` names one, but the cost of
-  validating one particular wallet's `bytes` signature is not. A schedule therefore prices `bytes`
-  with a fixed allowance.
+  `402`. The asset transfer method is known, because each entry in `accepts` names one, but the
+  cost of validating one particular wallet's `eip3009-bytes` signature is not. A schedule
+  therefore prices `eip3009-bytes` with a fixed allowance.
 - **A decline does not cancel the authorization.** When the facilitator declines at verification,
   nothing has moved and the resource server can issue new requirements with a different fee. When
   it declines at settlement, the resource server still holds a valid authorization, and until
@@ -259,8 +260,8 @@ Three things follow from that:
   whoever submits pays the gas and the named recipient still receives the fee. With a zero fee
   recipient, whoever submits collects the fee.
 
-The facilitator publishes what it expects in `/supported`: for each token and signature format, a
-schedule of `flatFee`, `bps`, `minFee` and `maxFee`, names taken from x402 issue #1016. The
+The facilitator publishes what it expects in `/supported`: for each token and asset transfer
+method, a schedule of `flatFee`, `bps`, `minFee` and `maxFee`, names taken from x402 issue #1016. The
 suggested fee is `min(maxFee, max(minFee, flatFee + ceil(price × bps / 10000)))`, where the price
 is what `payTo` receives. The schedule is a suggestion, not a commitment. A schedule that seldom
 changes suits a chain where gas costs are steady. Where the gas price moves, the facilitator
@@ -284,10 +285,8 @@ unaffected. The facilitator loses the fee and the gas of its reverted transactio
 network it submits privately or names an address. The fee is paid to the immediate caller of
 `settle`: a facilitator that submits through another contract has the fee paid to that contract.
 
-One thing the specification recommends is not implemented here: a facilitator that finds a payment
-already settled by another party should report success from the `Settled` event with that nonce.
-The x402 facilitator signer interface has no log query, so the reference facilitator reports the
-authorization as used.
+A payment already settled by another party is reported as a used authorization, never as a
+success: `exact` requires that a consumed authorization produce a settlement failure.
 
 ## Further security notes
 

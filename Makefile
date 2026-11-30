@@ -53,7 +53,7 @@ X402_WORKSPACE_DIR := /workspace/forks/x402/typescript
 
 # The x402 commit this repository's fork is based on. The stranding reproduction runs the SDK
 # exactly as published at this commit.
-X402_UPSTREAM_COMMIT := 07c4cafccdb41012fafc2c84252cc5ac1954c810
+X402_UPSTREAM_COMMIT := 4ca731b487f9b78888baddbaf6a0fa949021ba74
 
 # Bootstrap targets are the only ones that use the network. Set BOOTSTRAP_NETWORK=none to prove
 # that a bootstrap needs nothing beyond what is already in .cache/.

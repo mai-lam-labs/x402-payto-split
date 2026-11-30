@@ -14,10 +14,10 @@
       "assets": {
         "eip155:8453": {
           "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
-            "vrs": {
+            "eip3009": {
               "flatFee": "10000"
             },
-            "bytes": {
+            "eip3009-bytes": {
               "flatFee": "10000"
             }
           }
@@ -229,14 +229,14 @@
       "invalidReason": "invalid_split_evm_extra"
     },
     {
-      "name": "extra-missing-signature-format",
+      "name": "extra-missing-asset-transfer-method",
       "base": "vrs",
       "changes": [
         {
           "path": [
             "paymentRequirements",
             "extra",
-            "signatureFormat"
+            "assetTransferMethod"
           ],
           "remove": true
         }
@@ -244,16 +244,46 @@
       "invalidReason": "invalid_split_evm_extra"
     },
     {
-      "name": "extra-unknown-signature-format",
+      "name": "extra-unknown-asset-transfer-method",
       "base": "vrs",
       "changes": [
         {
           "path": [
             "paymentRequirements",
             "extra",
-            "signatureFormat"
+            "assetTransferMethod"
           ],
           "value": "raw"
+        }
+      ],
+      "invalidReason": "invalid_split_evm_unsupported_asset_transfer_method"
+    },
+    {
+      "name": "extra-missing-fee-recipient",
+      "base": "vrs",
+      "changes": [
+        {
+          "path": [
+            "paymentRequirements",
+            "extra",
+            "feeRecipient"
+          ],
+          "remove": true
+        }
+      ],
+      "invalidReason": "invalid_split_evm_extra"
+    },
+    {
+      "name": "extra-malformed-fee-recipient",
+      "base": "vrs",
+      "changes": [
+        {
+          "path": [
+            "paymentRequirements",
+            "extra",
+            "feeRecipient"
+          ],
+          "value": "0x1234"
         }
       ],
       "invalidReason": "invalid_split_evm_extra"
@@ -326,21 +356,21 @@
       "invalidReason": "invalid_network"
     },
     {
-      "name": "format-not-listed-for-asset",
+      "name": "method-not-listed-for-asset",
       "base": "bytes",
       "changes": [],
       "facilitator": {
         "assets": {
           "eip155:8453": {
             "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
-              "vrs": {
+              "eip3009": {
                 "flatFee": "10000"
               }
             }
           }
         }
       },
-      "invalidReason": "invalid_split_evm_signature_format"
+      "invalidReason": "invalid_split_evm_unsupported_asset_transfer_method"
     },
     {
       "name": "asset-not-listed",
@@ -351,7 +381,7 @@
           "eip155:8453": {}
         }
       },
-      "invalidReason": "invalid_split_evm_signature_format"
+      "invalidReason": "invalid_split_evm_unsupported_asset_transfer_method"
     },
     {
       "name": "pay-to-zero",
@@ -477,12 +507,12 @@
         "assets": {
           "eip155:8453": {
             "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
-              "vrs": {
+              "eip3009": {
                 "flatFee": "10000"
               }
             },
             "0x4444444444444444444444444444444444444444": {
-              "vrs": {
+              "eip3009": {
                 "flatFee": "10000"
               }
             }
@@ -692,14 +722,14 @@
         "assets": {
           "eip155:8453": {
             "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
-              "vrs": {
+              "eip3009": {
                 "flatFee": "10000"
               }
             }
           },
           "eip155:1": {
             "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
-              "vrs": {
+              "eip3009": {
                 "flatFee": "10000"
               }
             }
@@ -750,6 +780,21 @@
             "signature"
           ],
           "value": "0xba2b1cd34069f76548d6506e306959dc5bc1403adb21c8af2ad50a71115194f7158dd770b3a677755274f7338d29d0f4e99e93db31f9d7ef79801de1ebf4fe5d1c"
+        }
+      ],
+      "invalidReason": "invalid_split_evm_signature"
+    },
+    {
+      "name": "signature-not-hex",
+      "base": "vrs",
+      "changes": [
+        {
+          "path": [
+            "paymentPayload",
+            "payload",
+            "signature"
+          ],
+          "value": "not-a-signature"
         }
       ],
       "invalidReason": "invalid_split_evm_signature"
@@ -845,7 +890,7 @@
         "assets": {
           "eip155:8453": {
             "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
-              "vrs": {
+              "eip3009": {
                 "flatFee": "10001"
               }
             }

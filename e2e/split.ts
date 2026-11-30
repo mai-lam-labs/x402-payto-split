@@ -46,9 +46,9 @@ const FEE = 10_000n; // what the facilitator charges: 0.01 USDC
 const TOTAL = PRICE + FEE;
 const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000";
 const SETTLE_SHARED = "(address,address,address,uint256,address,uint256,uint256,uint256,bytes32)";
-/** What the facilitator publishes in `/supported`: USDC, both formats, a flat fee. */
+/** What the facilitator publishes in `/supported`: USDC, both methods, a flat fee. */
 const ASSETS = {
-  [NETWORK]: { [USDC]: { vrs: { flatFee: FEE.toString() }, bytes: { flatFee: FEE.toString() } } },
+  [NETWORK]: { [USDC]: { eip3009: { flatFee: FEE.toString() }, "eip3009-bytes": { flatFee: FEE.toString() } } },
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -60,7 +60,7 @@ async function main(): Promise<void> {
   const { publicClient, testClient, deployer, bystander, payer, forwarder, usdc, balance, mined } =
     chain;
 
-  // --- Facilitator: paid at FEE_RECIPIENT, lists USDC for both formats with a flat fee of FEE.
+  // --- Facilitator: paid at FEE_RECIPIENT, lists USDC for both methods with a flat fee of FEE.
   // It has no fee policy of its own, so it accepts a fee that meets its published schedule.
   const splitFacilitator = await SplitFacilitator.create(chain.facilitatorSigner, {
     feeRecipient: FEE_RECIPIENT,
@@ -73,7 +73,7 @@ async function main(): Promise<void> {
     getSupported: () => Promise.resolve(facilitator.getSupported()),
   };
 
-  // --- Resource servers: one per signature format. Neither is told a fee or a fee recipient:
+  // --- Resource servers: one per asset transfer method. Neither is told a fee or a fee recipient:
   // both come from the facilitator's `/supported` entry.
   const route = {
     "/api/protected": {
@@ -82,17 +82,17 @@ async function main(): Promise<void> {
       mimeType: "application/json",
     },
   };
-  const makeServer = async (signatureFormat: "vrs" | "bytes", through: Loose = facilitatorClient) => {
+  const makeServer = async (assetTransferMethod: "eip3009" | "eip3009-bytes", through: Loose = facilitatorClient) => {
     const resourceServer = new x402ResourceServer(through as never);
-    resourceServer.register(NETWORK, new SplitServer({ signatureFormat }) as never);
+    resourceServer.register(NETWORK, new SplitServer({ assetTransferMethod }) as never);
     await resourceServer.initialize();
     return {
       resourceServer,
       http: new x402HTTPResourceServer(resourceServer, route as never),
     };
   };
-  const vrsServer = await makeServer("vrs");
-  const bytesServer = await makeServer("bytes");
+  const vrsServer = await makeServer("eip3009");
+  const bytesServer = await makeServer("eip3009-bytes");
 
   /**
    * Makes one HTTP request against a server, optionally carrying a payment header.
@@ -278,12 +278,12 @@ async function main(): Promise<void> {
     refusedAsVrs.payload,
     refusedAsVrs.requirements,
     "invalid_split_evm_signature",
-    "under vrs the 65-byte wallet signature is refused, so length does not select the overload",
+    "under eip3009 the 65-byte wallet signature is refused, so length does not select the overload",
   );
 
   const before3 = { merchant: await balance(MERCHANT), fee: await balance(FEE_RECIPIENT) };
   const paid3 = await pay(bytesServer.http, new x402HTTPClient(walletClient));
-  check(paid3.requirements.extra.signatureFormat === "bytes", "requirement selects the bytes format");
+  check(paid3.requirements.extra.assetTransferMethod === "eip3009-bytes", "requirement selects the eip3009-bytes method");
   check((await balance(wallet)) === 0n, "wallet paid the total");
   check((await balance(MERCHANT)) === before3.merchant + PRICE, "merchant received the price");
   check((await balance(FEE_RECIPIENT)) === before3.fee + FEE, "fee recipient received the fee");
@@ -365,7 +365,7 @@ async function main(): Promise<void> {
           forwarder,
         },
         open.payload.payload.signature,
-        "vrs",
+        "eip3009",
       ),
     }),
   );
@@ -404,7 +404,7 @@ async function main(): Promise<void> {
     // A schedule with no fee: the configuration of a facilitator that does not charge.
     await SplitFacilitator.create(chain.facilitatorSigner, {
       feeRecipient: FEE_RECIPIENT,
-      assets: { [NETWORK]: { [USDC]: { vrs: {} } } },
+      assets: { [NETWORK]: { [USDC]: { eip3009: {} } } },
     }),
   );
   const zeroFee = await signFor(eoaClient, r => ({
@@ -556,7 +556,7 @@ async function main(): Promise<void> {
   // This facilitator names no fee recipient, so it advertises the zero address.
   const submitterScheme = await SplitFacilitator.create(chain.facilitatorSigner, { assets: ASSETS });
   const submitterFacilitator = new x402Facilitator().register(NETWORK, submitterScheme);
-  const submitterServer = await makeServer("vrs", {
+  const submitterServer = await makeServer("eip3009", {
     verify: (p: Loose, r: Loose) => submitterFacilitator.verify(p, r),
     settle: (p: Loose, r: Loose) => submitterFacilitator.settle(p, r),
     getSupported: () => Promise.resolve(submitterFacilitator.getSupported()),
@@ -624,7 +624,7 @@ async function main(): Promise<void> {
           forwarder,
         },
         openFee.payload.payload.signature,
-        "vrs",
+        "eip3009",
       ),
     }),
   );

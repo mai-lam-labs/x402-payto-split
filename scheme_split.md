@@ -41,7 +41,7 @@ served, and the payment is settled.
    receives at most the committed fee.
 
 A resource server MAY offer a `split` entry and a plain `exact` entry in the same `accepts` array.
-A client without `split` support then pays through `exact`.
+A client without `split` support can then pay through `exact`.
 
 ## Relationship to other schemes
 
@@ -49,9 +49,9 @@ A client without `split` support then pays through `exact`.
 encoded only for Solana. There the client builds a transaction that the fee payer must co-sign, so
 a client that ignores the splits produces something the fee payer refuses. On EVM a client that
 ignores them produces a complete ERC-3009 authorization that anyone can submit, which pays `payTo`
-the whole amount. `split` follows that
-extension's amount rules: the fee is an absolute amount in the same asset, `payTo` receives at
-least the remainder, and the remainder must be greater than zero.
+the whole amount. `split` shares that extension's amount model: the fee is an absolute amount in
+the same asset, `payTo` receives at least the remainder, and the remainder must be greater than
+zero. Unlike a split leg, the fee may be zero and is a ceiling (property 6).
 
 `auth-capture` can charge a payment and pay a fee in one step. It ties the payment to the operator
 the client signed for, expresses the fee as bounds in basis points, and needs the resource server

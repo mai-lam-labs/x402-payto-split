@@ -36,8 +36,8 @@ change:
   [`contracts/src/ERC3009ForwarderSplit.sol`](contracts/src/ERC3009ForwarderSplit.sol), with a
   Forge suite that includes the real Ethereum USDC runtime code.
 - **Deployment artifacts:** exact initcode, calldata and hashes under [`deployments/`](deployments/).
-- **Vectors:** under [`vectors/`](vectors/): a valid payment for each signature format, one with a
-  zero fee recipient, and a set of invalid cases. The SDK and the contract tests both check them.
+- **Vectors:** under [`vectors/`](vectors/): a valid payment for each asset transfer method, one
+  with a zero fee recipient, and a set of invalid cases. The SDK and the contract tests both check them.
 - **SDK:** client, resource server and facilitator for the scheme in the x402 fork, under
   [`forks/x402/typescript/packages/mechanisms/evm/src/split/`](forks/x402/typescript/packages/mechanisms/evm/src/split/).
   The fork's `exact` scheme is unmodified.

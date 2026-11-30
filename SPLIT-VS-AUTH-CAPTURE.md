@@ -73,7 +73,7 @@ In `split` the merchant's minimum and the fee's maximum are fixed before the pay
 reference forwarder pays exactly those amounts. A facilitator that finds the fee too low can
 decline to settle, but nobody can settle for a larger fee. A facilitator suggests its fee through
 a schedule in `/supported`: a flat amount, basis points of the price, a minimum and a maximum, for
-each token and signature format. The server computes the fee from it before issuing the
+each token and asset transfer method. The server computes the fee from it before issuing the
 requirement.
 
 ## Could `auth-capture` be made permissionless?

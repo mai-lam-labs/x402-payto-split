@@ -7,10 +7,14 @@ This is the EVM binding of [`split`](./scheme_split.md). The client signs one ER
 split, and the forwarder pays the merchant and the fee recipient in the transaction that collects
 the payment.
 
-The binding has one asset transfer method, ERC-3009 `ReceiveWithAuthorization`, and uses the
-`authorization` payment flow (verify → resource → settle). It defines what a forwarder must do
+The binding has two asset transfer methods, both ERC-3009 `ReceiveWithAuthorization`, which
+differ in how the signature reaches the token. It uses the `authorization` payment flow
+(verify → resource → settle). It defines what a forwarder must do
 ([Forwarder invariants](#invariants)) and names a reference implementation. It does not
 require any particular forwarder.
+
+A client that does not implement `split` does not recognize the scheme and skips the requirement.
+It signs nothing, so no authorization exists that could move its funds.
 
 ## PaymentRequirements
 
@@ -27,7 +31,7 @@ require any particular forwarder.
     "version": "2",
     "feeRecipient": "0x3333333333333333333333333333333333333333",
     "feeAmount": "10000",
-    "signatureFormat": "vrs",
+    "assetTransferMethod": "eip3009",
     "forwarder": "0x4444444444444444444444444444444444444444"
   }
 }
@@ -42,11 +46,11 @@ require any particular forwarder.
 | `extra.name`, `extra.version` | Yes | string | The token's ERC-712 domain parameters |
 | `extra.feeRecipient` | Yes | address | Recipient of the fee. The zero address means whoever submits the settlement |
 | `extra.feeAmount` | Yes | uint256 decimal string | The fee. `feeRecipient` is paid at most this amount. MAY be `"0"`. MUST be less than `amount` |
-| `extra.signatureFormat` | Yes | `"vrs"` \| `"bytes"` | Forwarder and token entry point the facilitator MUST use ([Signature formats](#signature-formats)) |
+| `extra.assetTransferMethod` | Yes | `"eip3009"` \| `"eip3009-bytes"` | Forwarder and token entry point the facilitator MUST use ([Asset transfer methods](#asset-transfer-methods)) |
 | `extra.forwarder` | Yes | address | The forwarder the client signs to and the facilitator settles through |
 
 `extra.name` and `extra.version` are untrusted server input. Clients and facilitators SHOULD
-validate token metadata on chain or against an operator-configured asset record.
+validate token metadata onchain or against an operator-configured asset record.
 
 A client MUST NOT sign an authorization unless `extra.forwarder` is a forwarder it trusts. A
 requirement naming an address is not a reason to trust it.
@@ -60,38 +64,38 @@ refuse such a requirement.
 Before signing, a client SHOULD show the fee recipient and fee amount with the total, and SHOULD
 show a zero fee recipient as whoever settles the payment.
 
-## Signature formats
+## Asset transfer methods
 
-Both formats sign the same `ReceiveWithAuthorization` typed-data message and carry the result as
+Both methods sign the same `ReceiveWithAuthorization` typed-data message and carry the result as
 one hex `payload.signature`. They differ only in how the facilitator passes that signature to the
 token through the forwarder.
 
-#### `vrs`
+#### `eip3009`
 
 - `payload.signature` MUST be 65 bytes: `r` (32 bytes), `s` (32 bytes), then `v` (1 byte).
 - The facilitator MUST pass those three values, unchanged, to the forwarder's `v, r, s` overload.
   Which values the token accepts is the token's decision.
-- This format targets tokens that implement the standard ERC-3009 `v, r, s`
+- This method targets tokens that implement the standard ERC-3009 `v, r, s`
   `receiveWithAuthorization` entry point.
 - A contract wallet that cannot produce a signature recoverable to `authorization.from` cannot use
-  this format.
+  this method.
 
-#### `bytes`
+#### `eip3009-bytes`
 
 - `payload.signature` is opaque non-empty bytes; no length is implied.
 - The facilitator MUST pass it unchanged to the forwarder's `bytes signature` overload.
-- This format targets tokens that implement the bytes-signature ERC-3009 extension and define how
+- This method targets tokens that implement the bytes-signature ERC-3009 extension and define how
   EOAs and contract wallets are validated, such as Circle `FiatTokenV2_2` deployments using
   `SignatureChecker`.
 
-The facilitator MUST select the overload from `signatureFormat`, then verify that its configured
-policy permits that format for `asset`. It MUST NOT infer the overload from signature length: an
-ERC-1271 signature may itself be 65 bytes.
+The facilitator MUST select the overload from `assetTransferMethod`, then verify that its
+configured policy permits that method for `asset`. It MUST NOT infer the overload from signature
+length: an ERC-1271 signature may itself be 65 bytes.
 
-A resource server chooses a format the facilitator supports for the asset
+A resource server chooses a method the facilitator supports for the asset
 ([`/supported`](#supported)). It MAY offer both, as separate entries in `accepts` with their own
 totals. A client then pays through the entry it can sign: a key can use either, and a contract
-wallet needs `bytes`.
+wallet needs `eip3009-bytes`.
 
 ## Payment payload
 
@@ -155,7 +159,7 @@ keccak256(abi.encode(
 The commitment carries no version. The forwarder's own address is one of its inputs, which is what
 tells one forwarder's commitments from another's.
 
-The on-chain names `merchant`, `merchantValue`, `feeReceiver` and `feeValue` are those of the
+The onchain names `merchant`, `merchantValue`, `feeReceiver` and `feeValue` are those of the
 forwarder interface. On the wire they are `payTo`, `amount − extra.feeAmount`,
 `extra.feeRecipient` and `extra.feeAmount`.
 
@@ -178,29 +182,30 @@ report the first one that fails.
    `accepted.asset` equal those of the requirements; the network is `eip155:<chainId>`.
 2. The payload has `signature` and an `authorization` carrying `from`, `to`, `value`, `validAfter`,
    `validBefore`, `nonce` and `intentSalt`.
-3. `extra` carries `name`, `version`, `feeRecipient`, `feeAmount`, `forwarder` and a
-   `signatureFormat` this facilitator supports for `asset`. `extra.forwarder` is a forwarder this
-   facilitator supports.
+3. `extra` carries `name`, `version`, `feeRecipient`, `feeAmount`, `forwarder` and an
+   `assetTransferMethod` this facilitator supports for `asset`. `extra.forwarder` is a forwarder
+   this facilitator supports.
 4. The forwarder has, on this chain, the runtime code this facilitator expects for it.
 5. `authorization.to` equals `extra.forwarder`.
 6. `payTo`, `from` and `asset` are non-zero; `asset` has code.
 7. `feeAmount < amount`, and `authorization.value == amount`.
 8. `intentSalt` is a `bytes32` value.
 9. The commitment recomputed per [Commitment](#commitment) equals `authorization.nonce`.
-10. For `vrs`, the signature is 65 bytes. For `bytes`, the signature is non-empty.
+10. For `eip3009`, the signature is 65 bytes. For `eip3009-bytes`, the signature is non-empty.
 11. `validAfter < now < validBefore`, with enough time left to submit settlement, and the validity
-    window meets the `PaymentRequirements`.
+    window meets the `PaymentRequirements`. As in `exact`, an upper bound on `validBefore` is the
+    facilitator's policy.
 12. `authorizationState(from, nonce)` is unused and the payer's balance covers `value`.
 13. This facilitator is willing to settle a payment with this `feeRecipient` and `feeAmount` (see
     below).
 14. The facilitator successfully simulates the exact forwarder overload with the exact settlement
-    arguments and caller it will use.
+    arguments.
 
-Rule 14 is mandatory for both formats, and it is the authoritative check of the signature: the
-token decides which signatures it accepts. For `bytes` that includes the token's contract-wallet
-behaviour, which a generic off-chain check cannot reproduce. A facilitator MAY also check a `vrs`
-signature off chain, against the token's ERC-712 domain and the `ReceiveWithAuthorization` type,
-to reject a bad one sooner.
+Rule 14 is mandatory for both methods, and it is the authoritative check of the signature: the
+token decides which signatures it accepts. For `eip3009-bytes` that includes the token's
+contract-wallet behaviour, which a generic offchain check cannot reproduce. A facilitator MAY also
+check an `eip3009` signature offchain, against the token's ERC-712 domain and the
+`ReceiveWithAuthorization` type, to reject a bad one sooner.
 
 A forwarder accepts any `feeRecipient` and any `feeAmount`, including zero. Whether a payment is
 worth submitting is therefore the submitter's own policy. A facilitator MAY decline a payment whose
@@ -258,19 +263,15 @@ An implementation MAY expose other functions. The reference forwarder has a publ
 that returns the [commitment](#commitment) for the given inputs on the chain and forwarder it is
 called on. It is not part of the interface.
 
-The facilitator calls the overload selected by `signatureFormat`.
+The facilitator calls the overload selected by `assetTransferMethod`.
 
-The facilitator MUST check transaction success and the expected `Settled` event before reporting
-successful settlement. It SHOULD also verify the expected ERC-20 transfer logs when the token emits
-standard `Transfer` events. If the transaction is broadcast but its confirmation cannot be
+The facilitator MUST check transaction success and a `Settled` event with the payment's nonce,
+whose amounts satisfy [invariant 4](#invariants), before reporting successful settlement. It SHOULD
+also check that the token emitted the ERC-3009 `AuthorizationUsed` event for `from` and that
+nonce. If the transaction is broadcast but its confirmation cannot be
 established, the facilitator MAY return `settlement_pending` with the transaction hash. When the
 same payment is then settled again, it SHOULD reconcile against the transaction it already
 broadcast instead of verifying and broadcasting a second time.
-
-Where anyone may call `settle`, a facilitator can find that another party has already settled a
-payment. A `Settled` event from the forwarder with the payment's nonce shows that the payment was
-settled as committed, whoever submitted it. A facilitator that finds one SHOULD report success
-with that transaction.
 
 ## Forwarder
 
@@ -310,8 +311,7 @@ received equals the amount authorized.
 
 ### Reference implementation
 
-Clients are expected to trust the reference implementation, and facilitators to support it, by
-default.
+The reference implementation is proposed as the canonical forwarder.
 
 | Item | Value |
 |---|---|
@@ -345,13 +345,15 @@ response. One entry of that array:
     "feeRecipient": "0x3333333333333333333333333333333333333333",
     "assets": {
       "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
-        "vrs": { "flatFee": "10000", "bps": 0 },
-        "bytes": { "flatFee": "25000", "bps": 0 }
+        "eip3009": { "flatFee": "10000", "bps": 0 },
+        "eip3009-bytes": { "flatFee": "25000", "bps": 0 }
       }
     }
   }
 }
 ```
+
+`extra.forwarder` and `extra.assets` are required; an entry without them is malformed.
 
 - `extra.forwarder` is the forwarder the facilitator settles through. A facilitator MUST NOT
   advertise the kind unless that address holds that forwarder's expected runtime code on this
@@ -360,9 +362,10 @@ response. One entry of that array:
   the zero address for whoever submits the settlement. Absent means the zero address. A resource
   server chooses the fee recipient of its requirements. One that wants this facilitator to settle
   would normally use this value.
-- `extra.assets` lists the tokens the facilitator settles and, for each, the signature formats it
-  accepts with a suggested fee schedule for each format. Keys are token addresses, compared without
-  regard to case, and no two keys may be the same address. An asset or a format that is not
+- `extra.assets` lists the tokens the facilitator settles and, for each, the asset transfer
+  methods it accepts with a suggested fee schedule for each method. Keys are token addresses,
+  compared without regard to case, and no two keys may be the same address. An asset or a method
+  that is not
   listed is not supported, and a resource server using this kind MUST NOT issue a requirement for
   one.
 
@@ -373,7 +376,7 @@ response. One entry of that array:
 | `flatFee` | uint256 decimal string | A fixed fee, in base units of the asset. Absent means `"0"` |
 | `bps` | non-negative integer | A fee in hundredths of a percent of the price. Absent means `0` |
 | `minFee` | uint256 decimal string | The least the fee can be, in base units of the asset. Absent means `"0"` |
-| `maxFee` | uint256 decimal string | The most the fee can be, in base units of the asset. Absent means no limit |
+| `maxFee` | uint256 decimal string | The most the suggested fee can be, in base units of the asset. Absent means no limit |
 
 The price is the amount `payTo` is to receive. The suggested fee is
 
@@ -390,8 +393,7 @@ reading the chain. The facilitator still decides at `/verify` and at settlement
 ([Verification](#verification), rule 13).
 
 A resource server SHOULD refresh `/supported` regularly and MAY fetch it when it issues a
-requirement. A facilitator says how long a response is expected to hold with ordinary
-HTTP caching headers.
+requirement.
 
 ## Error Codes
 
@@ -401,22 +403,22 @@ The scheme uses the standard x402 error codes plus the following.
 |---|---|
 | `invalid_split_evm_scheme` | The scheme is not `split` |
 | `invalid_split_evm_network_mismatch` | The payload's network or asset does not match the requirements |
-| `invalid_split_evm_payload_format` | The payload lacks `signature`, an authorization field or `intentSalt` |
-| `invalid_split_evm_extra` | `extra` lacks a required field, or `feeAmount` equals or exceeds `amount` |
+| `invalid_split_evm_payload_format` | The payload lacks `signature`, an authorization field or `intentSalt`, or one is not of its type |
+| `invalid_split_evm_extra` | `extra` lacks a required field or has a malformed one, `amount` is malformed, or `feeAmount` equals or exceeds `amount` |
 | `invalid_split_evm_forwarder` | `extra.forwarder` is not a forwarder this facilitator supports, or its runtime code is not the expected code |
 | `invalid_split_evm_recipient_mismatch` | `authorization.to` is not the forwarder |
-| `invalid_split_evm_recipients` | `payTo`, `from` or `asset` fails verification rule 6 |
+| `invalid_split_evm_recipients` | `payTo` or `asset` is not an address, or `payTo`, `from` or `asset` fails verification rule 6 |
 | `invalid_split_evm_amount_mismatch` | `authorization.value` does not equal `amount` |
 | `invalid_split_evm_intent_salt` | `intentSalt` is not a `bytes32` value |
 | `invalid_split_evm_nonce_mismatch` | The recomputed commitment does not equal `authorization.nonce` |
 | `invalid_split_evm_valid_after` | The authorization is not yet valid |
 | `invalid_split_evm_valid_before` | The authorization has expired or leaves too little time to settle |
-| `invalid_split_evm_signature` | The signature is invalid for the selected format |
-| `invalid_split_evm_signature_format` | The asset, or the format for that asset, is not one this facilitator supports |
+| `invalid_split_evm_signature` | The signature is invalid for the selected method |
+| `invalid_split_evm_unsupported_asset_transfer_method` | The asset, or the method for that asset, is not one this facilitator supports |
 | `invalid_split_evm_fee_not_accepted` | The fee recipient or fee amount is not acceptable to this facilitator |
 | `invalid_split_evm_authorization_used` | The authorization nonce is already used or cancelled |
-| `invalid_split_evm_simulation_failed` | Simulation of the settlement call failed |
-| `invalid_split_evm_transaction_reverted` | The settlement transaction reverted, or the expected `Settled` event is missing |
+| `invalid_split_evm_simulation_failed` | Simulation of the settlement call reverted |
+| `invalid_split_evm_transaction_reverted` | The settlement transaction reverted, or the expected `Settled` or `AuthorizationUsed` event is missing |
 
 `insufficient_funds`, `invalid_network` and `settlement_pending` keep their standard names.
 
