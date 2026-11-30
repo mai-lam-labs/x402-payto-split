@@ -1,17 +1,18 @@
 # x402 `split` scheme
 
 A proposed x402 payment scheme and its reference implementation. `split` divides one payment
-between a merchant and one fee recipient in a single transaction: the payer signs one EIP-3009
-`ReceiveWithAuthorization` whose nonce commits to the exact split, and anyone may settle it through
-one forwarder contract.
+between a merchant and one fee recipient in a single transaction: the payer signs one ERC-3009
+`ReceiveWithAuthorization` whose nonce commits to the split, and it is settled through a forwarder
+contract. The reference forwarder lets anyone settle it.
 
 It is a response to [x402 PR #2886](https://github.com/x402-foundation/x402/pull/2886), which
 proposes the same mechanism as a method of the `exact` scheme. The mechanism is kept. Two things
 change:
 
 - **One forwarder for everyone.** PR #2886 deploys a forwarder per token and fee receiver. Here
-  one constructor-free contract, at the same address on every chain, takes the token and the fee
-  receiver as arguments covered by the payer's commitment.
+  one constructor-free contract takes the token and the fee receiver as arguments covered by the
+  payer's commitment. The reference implementation has the same address on every compatible chain
+  that carries the deterministic deployment proxy, and anyone can deploy it there.
 - **A scheme of its own.** Existing x402 clients treat an `exact` requirement they do not fully
   recognise as a plain transfer to `payTo`. Under PR #2886 that is a transfer of the whole payment
   to the forwarder, which cannot release it. `make repro-stranding` shows this with the unmodified
@@ -21,24 +22,27 @@ change:
 
 | Document | Content |
 |---|---|
-| [`SPECIFICATION.md`](SPECIFICATION.md) | The `split` scheme on EVM, with every difference from PR #2886 revision 3 listed in section 1 |
-| [`SPECIFICATION-v3.md`](SPECIFICATION-v3.md) | PR #2886 revision 3, byte for byte; source commit and checksum in [`SPECIFICATION-v3.source.json`](SPECIFICATION-v3.source.json) |
+| [`scheme_split.md`](scheme_split.md) | The `split` scheme, in the form x402 uses for its scheme documents |
+| [`scheme_split_evm.md`](scheme_split_evm.md) | Its EVM binding: requirements, payload, verification, settlement and the forwarder |
+| [`RETROSPECTIVE.md`](RETROSPECTIVE.md) | Earlier fee-splitting proposals for EVM, the concerns raised against them, and every difference from PR #2886 revision 3 |
 | [`SPLIT-VS-AUTH-CAPTURE.md`](SPLIT-VS-AUTH-CAPTURE.md) | How `split` differs from the fee-paying `charge` of the existing `auth-capture` scheme |
-| [`DESIGN.md`](DESIGN.md) | Design notes and the tooling rules |
+| [`FEE-REQUOTE.md`](FEE-REQUOTE.md) | A proposed addition, not part of the scheme: how a facilitator that declines a fee can say what it would accept |
+| [`DESIGN.md`](DESIGN.md) | The reasoning behind the design, notes on the reference implementation, gas figures, and the tooling rules |
 | [`TODO.md`](TODO.md) | What is implemented, what is verified, and what remains |
 
 ## What is here
 
-- **Contract:** [`contracts/src/Eip3009ForwarderSplit.sol`](contracts/src/Eip3009ForwarderSplit.sol),
-  with a Forge suite that includes the real Ethereum USDC runtime code.
+- **Contract:** the forwarder reference implementation,
+  [`contracts/src/ERC3009ForwarderSplit.sol`](contracts/src/ERC3009ForwarderSplit.sol), with a
+  Forge suite that includes the real Ethereum USDC runtime code.
 - **Deployment artifacts:** exact initcode, calldata and hashes under [`deployments/`](deployments/).
-- **Vector:** [`vectors/eip3009-forwarder-split.json`](vectors/eip3009-forwarder-split.json),
-  checked by both the SDK and the contract tests.
+- **Vectors:** under [`vectors/`](vectors/): a valid payment for each signature format, one with a
+  zero fee recipient, and a set of invalid cases. The SDK and the contract tests both check them.
 - **SDK:** client, resource server and facilitator for the scheme in the x402 fork, under
   [`forks/x402/typescript/packages/mechanisms/evm/src/split/`](forks/x402/typescript/packages/mechanisms/evm/src/split/).
   The fork's `exact` scheme is unmodified.
 - **End-to-end run:** [`e2e/split.ts`](e2e/split.ts) drives client, server and facilitator against
-  the USDC runtime and the forwarder at its published address.
+  the USDC runtime and the forwarder deployed through the deterministic deployment proxy.
 - **Reproduction:** [`repro/legacy-client-stranding.ts`](repro/legacy-client-stranding.ts) shows the
   stranding problem of PR #2886 and that a separate scheme avoids it.
 
@@ -46,26 +50,19 @@ change:
 
 Everything above is implemented and passes `make check`. Nothing is audited, the forwarder
 address is provisional, and the specification is a draft that has not been submitted upstream.
-One design question is open: how a resource server learns the fee a facilitator expects
-(section 14 of the specification). [TODO.md](TODO.md) lists the remaining work.
+A facilitator publishes a suggested fee schedule in `/supported`, and the reference resource
+server prices from it. A quote for one particular payment is outside the scheme. The reference
+facilitator follows every requirement of the specification and does not follow two of its
+recommendations; [`TODO.md`](TODO.md) lists them.
+[TODO.md](TODO.md) lists the remaining work.
 
 ## Development environment
 
-The host requires only `make` and Docker. The checked-in Makefile is the operational interface;
-Node, npm/pnpm, Anvil, Forge, solc and every later language toolchain run only in pinned images
-using `docker run --rm`.
-
-The repository is bind-mounted into each container. Dependencies, package-manager caches,
-compiler caches and generated artifacts are also bind-mounted to explicit, gitignored paths in
-this checkout (primarily `.cache/` and `dist/`). The project does not use named or anonymous
-Docker volumes and does not keep persistent containers.
-
-The tooling is bandwidth-conscious. Normal commands use `--pull=never` and never download an
-image or binary implicitly; once dependencies are cached they also use `--network none`. A
-separate, explicit bootstrap command reports what is missing and the expected download size
-before fetching it. Where practical, pinned standalone binaries
-(for example a Foundry release) run inside the same cached slim Linux image rather than pulling
-another large tool-specific image.
+The host requires only `make` and Docker. Node, pnpm, Anvil, Forge and solc run in one pinned
+container image, and the Makefile is the interface to all of it. Ordinary targets never download
+anything: they use `--pull=never` and `--network none`. `make bootstrap` is the only step that
+uses the network. Dependencies and tools are kept under `.cache/` and build products under
+`dist/`, both gitignored. [`DESIGN.md`](DESIGN.md) has the rules in full.
 
 `make bootstrap-plan` is read-only and shows the exact pins and what is already cached.
 `make toolchain-status` checks presence without network access, and `make verify-tools` verifies
@@ -76,17 +73,19 @@ vendored on-chain runtime under `vendor/onchain/`. The USDC fixtures record thei
 block and real deployment addresses in a checked-in manifest.
 
 `make deployment` compiles the contract and regenerates the provisional deployment manifest,
-exact initcode and exact deployment calldata. The build's identifier is
-`x402.eip3009-forwarder-split.provisional-v4`. It uses Arachnid's deterministic deployment proxy at
-`0x4e59b44847b379578588920cA78FbF26c0B4956C`, a zero salt, and the provisional forwarder address
-`0x2Bb6cd32C422fC870F43CaCA05348C98D7CaE9AD`. This is not presented as a final address. Compiler
-metadata is omitted so comments and source metadata cannot silently change the address.
+exact initcode and exact deployment calldata. It uses Arachnid's deterministic deployment proxy at
+`0x4e59b44847b379578588920cA78FbF26c0B4956C` and a zero salt. The resulting forwarder address and
+code hashes are recorded in
+[`deployments/erc3009-forwarder-split.json`](deployments/erc3009-forwarder-split.json). The address
+is provisional and changes whenever the contract does. Compiler metadata is omitted so comments
+and source metadata cannot silently change the address.
 `make deployment-check` rebuilds and checks all three checked-in files byte-for-byte, and fails if
 the address or runtime hash pinned in the SDK differs from the build.
 
-`make vectors` regenerates the vector from a `split` payment requirement: commitment inputs,
-nonce, EIP-712 digest and signature, settlement calldata and the complete payload.
-`make vectors-check`, the SDK's Vitest suite and Forge all consume the same checked-in file.
+`make vectors` regenerates the vectors from `split` payment requirements: commitment inputs,
+nonce, ERC-712 digest and signature, settlement calldata and the complete payload for each valid
+vector, and the invalid cases as single changes to a valid one.
+`make vectors-check`, the SDK's Vitest suite and Forge all consume the same checked-in files.
 
 `make e2e` starts Anvil inside the runner container, installs the vendored USDC runtime at its
 mainnet addresses, deploys the forwarder through Arachnid's factory, and runs the reference
@@ -106,17 +105,14 @@ make repro-stranding  # offline
 ```
 
 `make bootstrap` pulls the pinned runner image if it is absent, downloads the pinned Foundry
-v1.10.1 archive, the official Solidity 0.8.30 static compiler and the pnpm 11.1.1 release, each
+v1.10.1 archive, the official Solidity 0.8.39 static compiler and the pnpm 11.1.1 release, each
 checked by byte count and SHA-256, installs the x402 EVM package's dependencies from the fork's
 lockfile, builds the x402 core package, and fetches the upstream x402 commit the reproduction
 compares against. Anything already in `.cache/` is not fetched again. Every other target runs
 with `--network none`. [`.github/workflows/check.yml`](.github/workflows/check.yml) runs the same
 four commands.
 
-`.cache/` is exclusively for local dependency/tool caches and is never release material.
-`dist/` is reserved for deliberate build products or reports. It must not contain package caches,
-virtual environments, downloaded tools, or routine logs. `make clean` removes `dist/` without
-touching the reusable cache.
+`make clean` removes `dist/` and leaves `.cache/` in place.
 
 ## Licence
 

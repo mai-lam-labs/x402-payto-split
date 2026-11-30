@@ -4,12 +4,14 @@ test = "contracts/test"
 out = "dist/foundry"
 cache_path = ".cache/foundry"
 libs = []
-solc = "/workspace/.cache/tools/solc/0.8.30/solc"
+solc = "/workspace/.cache/tools/solc/0.8.39/solc"
 auto_detect_solc = false
 offline = true
 optimizer = true
 optimizer_runs = 1000000
 evm_version = "paris"
+# The IR pipeline is part of the reference build: the forwarder address depends on it.
+via_ir = true
 # Canonical CREATE2 bytecode must not change when comments or source metadata change.
 bytecode_hash = "none"
 cbor_metadata = false
@@ -27,7 +29,6 @@ bracket_spacing = true
 int_types = "long"
 
 [lint]
-# The linter does not currently recognize this contract's custom storage-based guard. A malicious
-# token reentry attempt is covered explicitly by the test suite.
+# Forge's linter does not recognise a reentrancy guard. It reports the guard's own flag, which is
+# cleared after the external calls by design.
 exclude_lints = ["reentrancy-no-eth"]
-

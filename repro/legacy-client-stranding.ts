@@ -52,11 +52,9 @@ const authorizationFields = [
 async function main(): Promise<void> {
   const { publicClient, facilitatorSigner, bystander, payer, forwarder, usdc, balance, mined } =
     await setUpLocalChain();
-  const commitVersion = await publicClient.readContract({
-    address: forwarder,
-    abi: parseAbi(["function COMMIT_VERSION() view returns (bytes32)"]),
-    functionName: "COMMIT_VERSION",
-  });
+  // Revision 3 scopes `commitVersion` to a deployment. A stock client never reads it, so any
+  // value serves here.
+  const commitVersion = `0x${"00".repeat(31)}01`;
 
   // --- The 402 response a server implementing PR #2886 revision 3 would send ---------------------
   const requirements = {

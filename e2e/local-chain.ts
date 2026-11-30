@@ -5,7 +5,7 @@
  *   - the vendored Ethereum mainnet USDC runtime (proxy, implementation and SignatureChecker) at
  *     its mainnet addresses, initialized through the token's own initializer sequence;
  *   - Arachnid's deterministic deployment proxy, through which the split forwarder is deployed
- *     with the checked-in calldata, so it lands at the published address.
+ *     with the checked-in calldata, so it lands at the address in the manifest.
  *
  * Third-party packages are imported by file path from the x402 workspace so that this file can
  * live outside it.
@@ -177,11 +177,12 @@ export async function setUpLocalChain() {
 
   // --- Forwarder: deployed through Arachnid's factory with the checked-in calldata -------------
   const manifest = JSON.parse(
-    readFileSync(`${ROOT}deployments/eip3009-forwarder-split.json`, "utf8"),
+    readFileSync(`${ROOT}deployments/erc3009-forwarder-split.json`, "utf8"),
   ) as {
     factory: { address: Address; runtimeCodeHash: Hex };
     runtimeCode: { keccak256: Hex };
     deployment: { address: Address };
+    interfaceId: Hex;
   };
   if (keccak256(ARACHNID_RUNTIME) !== manifest.factory.runtimeCodeHash) {
     throw new Error("the Arachnid factory runtime does not match the deployment manifest");
@@ -190,13 +191,22 @@ export async function setUpLocalChain() {
   await mined(
     await deployer.sendTransaction({
       to: manifest.factory.address,
-      data: hexFile("deployments/eip3009-forwarder-split.calldata.hex"),
+      data: hexFile("deployments/erc3009-forwarder-split.calldata.hex"),
     }),
   );
   const forwarder = getAddress(manifest.deployment.address);
   const forwarderCode = await publicClient.getCode({ address: forwarder });
   if (!forwarderCode || keccak256(forwarderCode) !== manifest.runtimeCode.keccak256) {
-    throw new Error("the forwarder was not deployed at the published address");
+    throw new Error("the forwarder was not deployed at the address in the manifest");
+  }
+  const reportsInterface = await publicClient.readContract({
+    address: forwarder,
+    abi: parseAbi(["function supportsInterface(bytes4) view returns (bool)"]),
+    functionName: "supportsInterface",
+    args: [manifest.interfaceId],
+  });
+  if (!reportsInterface) {
+    throw new Error("the forwarder does not report the split interface through ERC-165");
   }
 
   const facilitatorSigner = toFacilitatorEvmSigner({

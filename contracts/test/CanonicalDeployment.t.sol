@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-pragma solidity 0.8.30;
+pragma solidity 0.8.39;
 
-import { Eip3009ForwarderSplit } from "../src/Eip3009ForwarderSplit.sol";
+import { ERC3009ForwarderSplit, IERC3009ForwarderSplit } from "../src/ERC3009ForwarderSplit.sol";
 
 interface VmCanonicalDeployment {
     function readFile(string calldata path) external view returns (string memory);
@@ -13,6 +13,10 @@ interface VmCanonicalDeployment {
         external
         pure
         returns (bytes32);
+    function parseJsonBytes(string calldata json, string calldata key)
+        external
+        pure
+        returns (bytes memory);
     function etch(address target, bytes calldata code) external;
 }
 
@@ -24,14 +28,14 @@ contract CanonicalDeploymentTest {
         hex"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3";
 
     function testManifestAndArachnidDeploymentMatchCreationBytecode() public {
-        string memory json = vm.readFile("deployments/eip3009-forwarder-split.json");
+        string memory json = vm.readFile("deployments/erc3009-forwarder-split.json");
         address factory = vm.parseJsonAddress(json, ".factory.address");
         address expected = vm.parseJsonAddress(json, ".deployment.address");
         bytes32 salt = vm.parseJsonBytes32(json, ".salt");
         bytes32 expectedFactoryHash = vm.parseJsonBytes32(json, ".factory.runtimeCodeHash");
         bytes32 expectedInitCodeHash = vm.parseJsonBytes32(json, ".initCode.keccak256");
         bytes32 expectedRuntimeCodeHash = vm.parseJsonBytes32(json, ".runtimeCode.keccak256");
-        bytes memory initCode = type(Eip3009ForwarderSplit).creationCode;
+        bytes memory initCode = type(ERC3009ForwarderSplit).creationCode;
 
         _assertEq(keccak256(initCode), expectedInitCodeHash, "init code hash");
         _assertEq(
@@ -61,6 +65,15 @@ contract CanonicalDeploymentTest {
         }
         _assertEq(returned, expected, "factory return address");
         _assertEq(expected.codehash, expectedRuntimeCodeHash, "deployed runtime hash");
+
+        // The manifest's interface identifier is derived from the SDK's ABI, so this also checks
+        // that the SDK and the contract agree on the forwarder interface.
+        bytes4 interfaceId = bytes4(vm.parseJsonBytes(json, ".interfaceId"));
+        require(interfaceId == type(IERC3009ForwarderSplit).interfaceId, "manifest interface id");
+        require(
+            ERC3009ForwarderSplit(expected).supportsInterface(interfaceId),
+            "deployed forwarder interface"
+        );
     }
 
     function _assertEq(address actual, address expected, string memory reason) private pure {

@@ -2,8 +2,8 @@
  * End-to-end run of the `split` scheme on a local chain.
  *
  * Client, resource server and facilitator are the reference implementation in the x402 fork. The
- * token is the vendored Ethereum mainnet USDC runtime and the forwarder sits at its published
- * address. Nothing is mocked except the HTTP socket: requests go through the SDK's HTTP layer
+ * token is the vendored Ethereum mainnet USDC runtime and the forwarder reference implementation
+ * sits at the address its deterministic deployment gives. Nothing is mocked except the HTTP socket: requests go through the SDK's HTTP layer
  * with an in-process adapter.
  *
  * The script exits 0 when every check holds and non-zero otherwise. Run it with `make e2e`.
@@ -44,7 +44,12 @@ const OTHER_FEE_RECIPIENT: Address = "0x4444444444444444444444444444444444444444
 const PRICE = 100_000n; // what the merchant receives: 0.10 USDC
 const FEE = 10_000n; // what the facilitator charges: 0.01 USDC
 const TOTAL = PRICE + FEE;
-const SETTLE_SHARED = "address,address,address,uint256,address,uint256,uint256,uint256,bytes32";
+const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000";
+const SETTLE_SHARED = "(address,address,address,uint256,address,uint256,uint256,uint256,bytes32)";
+/** What the facilitator publishes in `/supported`: USDC, both formats, a flat fee. */
+const ASSETS = {
+  [NETWORK]: { [USDC]: { vrs: { flatFee: FEE.toString() }, bytes: { flatFee: FEE.toString() } } },
+};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = any;
@@ -55,11 +60,11 @@ async function main(): Promise<void> {
   const { publicClient, testClient, deployer, bystander, payer, forwarder, usdc, balance, mined } =
     chain;
 
-  // --- Facilitator: charges at least FEE, paid at FEE_RECIPIENT, knows USDC takes bytes --------
+  // --- Facilitator: paid at FEE_RECIPIENT, lists USDC for both formats with a flat fee of FEE.
+  // It has no fee policy of its own, so it accepts a fee that meets its published schedule.
   const splitFacilitator = await SplitFacilitator.create(chain.facilitatorSigner, {
     feeRecipient: FEE_RECIPIENT,
-    acceptFee: terms => terms.feeValue >= FEE,
-    bytesSignatureAssets: { [NETWORK]: [USDC] },
+    assets: ASSETS,
   });
   const facilitator = new x402Facilitator().register(NETWORK, splitFacilitator);
   const facilitatorClient = {
@@ -68,7 +73,8 @@ async function main(): Promise<void> {
     getSupported: () => Promise.resolve(facilitator.getSupported()),
   };
 
-  // --- Resource servers: one per signature format ---------------------------------------------
+  // --- Resource servers: one per signature format. Neither is told a fee or a fee recipient:
+  // both come from the facilitator's `/supported` entry.
   const route = {
     "/api/protected": {
       accepts: { scheme: "split", payTo: MERCHANT, price: "$0.10", network: NETWORK },
@@ -76,9 +82,9 @@ async function main(): Promise<void> {
       mimeType: "application/json",
     },
   };
-  const makeServer = async (signatureFormat: "vrs" | "bytes", fee = FEE.toString()) => {
-    const resourceServer = new x402ResourceServer(facilitatorClient as never);
-    resourceServer.register(NETWORK, new SplitServer({ fee, signatureFormat }) as never);
+  const makeServer = async (signatureFormat: "vrs" | "bytes", through: Loose = facilitatorClient) => {
+    const resourceServer = new x402ResourceServer(through as never);
+    resourceServer.register(NETWORK, new SplitServer({ signatureFormat }) as never);
     await resourceServer.initialize();
     return {
       resourceServer,
@@ -201,10 +207,10 @@ async function main(): Promise<void> {
   check(
     paid1.requirements.extra.feeRecipient === FEE_RECIPIENT &&
       paid1.requirements.extra.feeAmount === FEE.toString(),
-    "requirement carries the facilitator's fee recipient and the fee",
+    "requirement carries the fee recipient and the fee from the facilitator's /supported entry",
   );
-  check(!("forwarder" in paid1.requirements.extra), "the default forwarder is not repeated on the wire");
-  check(paid1.payload.payload.authorization.to === forwarder, "client signed to the published forwarder");
+  check(paid1.requirements.extra.forwarder === forwarder, "the requirement names the facilitator's forwarder");
+  check(paid1.payload.payload.authorization.to === forwarder, "client signed to that forwarder");
   check((await balance(payer.address)) === before1.payer - TOTAL, "payer paid the total");
   check((await balance(MERCHANT)) === before1.merchant + PRICE, "merchant received the price");
   check((await balance(FEE_RECIPIENT)) === FEE, "fee recipient received the fee");
@@ -390,13 +396,16 @@ async function main(): Promise<void> {
     lowFee.payload,
     lowFee.requirements,
     "invalid_split_evm_fee_not_accepted",
-    "a fee below the facilitator's price is refused",
+    "a fee below the facilitator's schedule is refused",
   );
 
   const freeFacilitator = new x402Facilitator().register(
     NETWORK,
-    // No fee policy: the configuration of a facilitator that does not charge.
-    await SplitFacilitator.create(chain.facilitatorSigner, { feeRecipient: FEE_RECIPIENT }),
+    // A schedule with no fee: the configuration of a facilitator that does not charge.
+    await SplitFacilitator.create(chain.facilitatorSigner, {
+      feeRecipient: FEE_RECIPIENT,
+      assets: { [NETWORK]: { [USDC]: { vrs: {} } } },
+    }),
   );
   const zeroFee = await signFor(eoaClient, r => ({
     ...r,
@@ -405,7 +414,7 @@ async function main(): Promise<void> {
   }));
   const before5 = { merchant: await balance(MERCHANT), fee: await balance(FEE_RECIPIENT) };
   const zeroSettle = await freeFacilitator.settle(zeroFee.payload, zeroFee.requirements);
-  check(zeroSettle.success === true, "a facilitator with no fee policy settles a zero-fee payment");
+  check(zeroSettle.success === true, "a facilitator whose schedule asks no fee settles a zero-fee payment");
   check(
     (await balance(MERCHANT)) === before5.merchant + PRICE &&
       (await balance(FEE_RECIPIENT)) === before5.fee,
@@ -471,7 +480,10 @@ async function main(): Promise<void> {
   await testClient.setCode({ address: forwarder, bytecode: "0x00" });
   let created = true;
   try {
-    await SplitFacilitator.create(chain.facilitatorSigner, { feeRecipient: FEE_RECIPIENT });
+    await SplitFacilitator.create(chain.facilitatorSigner, {
+      feeRecipient: FEE_RECIPIENT,
+      assets: ASSETS,
+    });
   } catch {
     created = false;
   }
@@ -523,7 +535,7 @@ async function main(): Promise<void> {
     settle: (p: Loose, r: Loose) => exactOnlyFacilitator.settle(p, r),
     getSupported: () => Promise.resolve(exactOnlyFacilitator.getSupported()),
   } as never);
-  unpaired.register(NETWORK, new SplitServer({ fee: FEE.toString() }) as never);
+  unpaired.register(NETWORK, new SplitServer() as never);
   await unpaired.initialize();
   let issued = true;
   try {
@@ -537,6 +549,98 @@ async function main(): Promise<void> {
     issued = false;
   }
   check(!issued, "a server issues no split requirement when its facilitator does not advertise it");
+
+  // ============================================================================================
+  console.log("\nCase 8: the fee is paid to whoever submits the settlement");
+  const [submitterAddress] = chain.facilitatorSigner.getAddresses() as Address[];
+  // This facilitator names no fee recipient, so it advertises the zero address.
+  const submitterScheme = await SplitFacilitator.create(chain.facilitatorSigner, { assets: ASSETS });
+  const submitterFacilitator = new x402Facilitator().register(NETWORK, submitterScheme);
+  const submitterServer = await makeServer("vrs", {
+    verify: (p: Loose, r: Loose) => submitterFacilitator.verify(p, r),
+    settle: (p: Loose, r: Loose) => submitterFacilitator.settle(p, r),
+    getSupported: () => Promise.resolve(submitterFacilitator.getSupported()),
+  });
+  const before8 = {
+    merchant: await balance(MERCHANT),
+    named: await balance(FEE_RECIPIENT),
+    submitter: await balance(submitterAddress),
+  };
+  const paid8 = await pay(submitterServer.http, new x402HTTPClient(eoaClient));
+  check(
+    paid8.requirements.extra.feeRecipient === ZERO_ADDRESS,
+    "the requirement names the zero address as fee recipient",
+  );
+  check((await balance(MERCHANT)) === before8.merchant + PRICE, "merchant received the price");
+  check(
+    (await balance(submitterAddress)) === before8.submitter + FEE,
+    "the facilitator's signer, which submitted the settlement, received the fee",
+  );
+  check((await balance(FEE_RECIPIENT)) === before8.named, "the named fee recipient received nothing");
+  const events8 = await settledEvents();
+  const last8 = events8[events8.length - 1];
+  check(
+    last8.args.feeReceiver === submitterAddress &&
+      last8.args.nonce === paid8.payload.payload.authorization.nonce,
+    "Settled names the address that was paid, not the zero address",
+  );
+  const tx8 = await publicClient.getTransaction({ hash: last8.transactionHash });
+  check(
+    tx8.input.includes(ZERO_ADDRESS.slice(2)) && !tx8.input.includes(submitterAddress.slice(2).toLowerCase()),
+    "the settlement call carries the zero address the payer committed to",
+  );
+  await expectRefusal(
+    paid8.payload,
+    paid8.requirements,
+    "invalid_split_evm_fee_not_accepted",
+    "a facilitator that names an address refuses a payment that pays whoever submits",
+  );
+
+  const openFee = await signFor(eoaClient, r => ({
+    ...r,
+    extra: { ...r.extra, feeRecipient: ZERO_ADDRESS },
+  }));
+  const openAuth = openFee.payload.payload.authorization;
+  const before8b = {
+    merchant: await balance(MERCHANT),
+    bystander: await balance(bystander.account.address),
+    submitter: await balance(submitterAddress),
+  };
+  await mined(
+    await bystander.sendTransaction({
+      to: forwarder,
+      data: encodeSplitSettlement(
+        {
+          token: USDC,
+          from: openAuth.from,
+          merchant: MERCHANT,
+          merchantValue: PRICE,
+          feeReceiver: ZERO_ADDRESS,
+          feeValue: FEE,
+          validAfter: BigInt(openAuth.validAfter),
+          validBefore: BigInt(openAuth.validBefore),
+          intentSalt: openAuth.intentSalt,
+          chainId: 1n,
+          forwarder,
+        },
+        openFee.payload.payload.signature,
+        "vrs",
+      ),
+    }),
+  );
+  check(
+    (await balance(MERCHANT)) === before8b.merchant + PRICE &&
+      (await balance(bystander.account.address)) === before8b.bystander + FEE &&
+      (await balance(submitterAddress)) === before8b.submitter,
+    "a third party that settles first is paid the fee, and the merchant is paid as committed",
+  );
+  await expectRefusal(
+    openFee.payload,
+    openFee.requirements,
+    "invalid_split_evm_authorization_used",
+    "the facilitator then finds the authorization used",
+    submitterFacilitator,
+  );
 
   check((await balance(forwarder)) === 0n, "the forwarder holds nothing at the end");
   console.log("\nAll end-to-end checks passed.");

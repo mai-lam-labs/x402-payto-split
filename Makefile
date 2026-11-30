@@ -13,14 +13,14 @@ X402_EVM_DIR := /workspace/forks/x402/typescript/packages/mechanisms/evm
 # Images are content-addressed. Changing this pin is a reviewed dependency update.
 NODE_IMAGE := node:24-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205
 
-# The official static compiler is substantially smaller than another tool image and runs in the
-# same pinned glibc runner as Foundry. It is fetched only by the explicit solc-download target.
-SOLC_VERSION := 0.8.30
-SOLC_BUILD := commit.73712a01
+# The official static compiler runs in the same pinned runner as Foundry. It is fetched only by
+# the explicit solc-download target.
+SOLC_VERSION := 0.8.39
+SOLC_BUILD := commit.ce47f2c8
 SOLC_FILE := solc-linux-amd64-v$(SOLC_VERSION)+$(SOLC_BUILD)
 SOLC_URL := https://binaries.soliditylang.org/linux-amd64/$(SOLC_FILE)
-SOLC_BYTES := 16791816
-SOLC_SHA256 := f3e987dc6ecebd4bd350c48edcbc320b46cf9e3109bd3fc3d88f1acaf4c428f7
+SOLC_BYTES := 15843152
+SOLC_SHA256 := b8b0642d46838575d3177628b685564b52f51f2aee546cb4dce781951d23c666
 SOLC_PATH := $(CACHE_DIR)/tools/solc/$(SOLC_VERSION)/solc
 
 # One stable Foundry release archive supplies anvil, forge, cast and chisel. It is downloaded only
@@ -92,7 +92,7 @@ X402_RUNNER = $(X402_MOUNT_POINTS) && docker run --rm --pull=never --network non
 
 .PHONY: help bootstrap bootstrap-plan clean image-pull foundry-download solc-download \
 	pnpm-download x402-deps x402-core-build x402-upstream-commit x402-status toolchain-status \
-	toolchain-versions verify-tools verify-vendor verify-spec build test fmt fmt-check vectors vectors-check \
+	toolchain-versions verify-tools verify-vendor build test fmt fmt-check vectors vectors-check \
 	deployment deployment-check x402-vector-test x402-typecheck x402-format \
 	x402-format-check x402-test x402-lint x402-build check repro-stranding e2e
 
@@ -112,7 +112,6 @@ help:
 	@echo "  toolchain-versions print Foundry and solc versions inside the pinned runner container"
 	@echo "  verify-tools    verify cached standalone tools by checksum, entirely in Docker"
 	@echo "  verify-vendor   verify vendored on-chain runtime bytecode, entirely offline"
-	@echo "  verify-spec     verify the exact upstream v3 specification snapshot"
 	@echo "  build           compile the contracts offline in the pinned runner"
 	@echo "  test            run the Forge contract tests offline in the pinned runner"
 	@echo "  fmt             format Solidity sources in the pinned runner"
@@ -296,9 +295,6 @@ verify-tools: toolchain-status
 verify-vendor:
 	@$(RUNNER) node tools/verify-onchain.mjs vendor/onchain/ethereum/manifest.json
 
-verify-spec:
-	@$(RUNNER) node tools/verify-spec-snapshot.mjs SPECIFICATION-v3.source.json
-
 build: toolchain-status
 	@$(FOUNDRY_RUNNER) "/workspace/.cache/tools/foundry/$(FOUNDRY_VERSION)/forge" build
 
@@ -362,7 +358,7 @@ x402-format:
 x402-format-check:
 	@$(X402_RUNNER) node_modules/.bin/prettier --check $(X402_SPLIT_FILES)
 
-check: toolchain-status x402-status verify-tools verify-vendor verify-spec fmt-check x402-format-check \
+check: toolchain-status x402-status verify-tools verify-vendor fmt-check x402-format-check \
 	deployment-check vectors-check build test x402-typecheck x402-lint x402-build x402-test e2e
 
 # End-to-end run of the split scheme: reference client, resource server and facilitator against the

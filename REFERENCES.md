@@ -1,45 +1,33 @@
-# Upstream references
+# References
 
-Pinned source references used while building the experimental implementation. These are inputs
-for comparison, not vendored dependencies.
+Sources this work was compared against. None is a dependency.
 
-## x402 proposal
+## x402 PR #2886
 
-- [PR #2886](https://github.com/x402-foundation/x402/pull/2886)
-- [`cipherwebllc/x402` specification branch at `f015d14`](https://github.com/cipherwebllc/x402/tree/f015d140edb1053afbeda5e14caf88685c7f4a8d)
-- [Proposed canonical-forwarder review](https://github.com/x402-foundation/x402/pull/2886#issuecomment-7228180799)
+- [PR #2886](https://github.com/x402-foundation/x402/pull/2886), which proposed the mechanism as a
+  method of the `exact` scheme.
+- [Revision 3 of its specification](https://github.com/cipherwebllc/x402/tree/f015d140edb1053afbeda5e14caf88685c7f4a8d),
+  the text the differences in [`RETROSPECTIVE.md`](RETROSPECTIVE.md) are measured against.
+- [The author's reply](https://github.com/x402-foundation/x402/pull/2886#issuecomment-7244861040)
+  asking for the mechanism to be proposed as a separate scheme.
 
-The exact revision-3 specification at that commit is checked in byte-for-byte as
-[`SPECIFICATION-v3.md`](SPECIFICATION-v3.md), with provenance in
-[`SPECIFICATION-v3.source.json`](SPECIFICATION-v3.source.json). This repository's proposal, the
-`split` scheme, is specified in [`SPECIFICATION.md`](SPECIFICATION.md).
+## OpenPay's forwarder
 
-The fork branch currently contains the revision-3 specification proposal. It is useful for
-tracking the exact wire contract, while our local `forks/x402` remains the implementation base.
-
-## OpenPay production implementation
-
-Inspected at [`fee9047`](https://github.com/cipherwebllc/openpay/tree/fee9047339328502db988131b936ddabfd3a176e):
+The PR author's production implementation, read at commit
+[`fee9047`](https://github.com/cipherwebllc/openpay/tree/fee9047339328502db988131b936ddabfd3a176e):
 
 - [`Eip3009Forwarder.sol`](https://github.com/cipherwebllc/openpay/blob/fee9047339328502db988131b936ddabfd3a176e/contracts/src/Eip3009Forwarder.sol)
 - [contract tests](https://github.com/cipherwebllc/openpay/blob/fee9047339328502db988131b936ddabfd3a176e/contracts/test/Eip3009Forwarder.t.sol)
-- [TypeScript commitment and typed-data construction](https://github.com/cipherwebllc/openpay/blob/fee9047339328502db988131b936ddabfd3a176e/lib/relay/forwarderIntent.ts)
+- [commitment and typed-data construction](https://github.com/cipherwebllc/openpay/blob/fee9047339328502db988131b936ddabfd3a176e/lib/relay/forwarderIntent.ts)
 - [x402 requirements construction](https://github.com/cipherwebllc/openpay/blob/fee9047339328502db988131b936ddabfd3a176e/lib/x402/requirements.ts)
 - [buyer SDK payment implementation](https://github.com/cipherwebllc/openpay/blob/fee9047339328502db988131b936ddabfd3a176e/packages/x402-sdk/src/payment.mjs)
 
-This is valuable production evidence and test material. Its contract is the deployment-specific
-form described by PR #2886: constructor-fixed token and fee receiver, commitment v1 without the
-asset address, `v/r/s` signatures, and deployment-specific indexed events. The implementation in
-this repository intentionally starts from it but applies the single shared forwarder, asset-bound
-commitment, dual-signature-path and event changes, and recasts the mechanism as its own scheme,
-as `SPECIFICATION.md` section 1 lists.
+It is the form PR #2886 describes: the token and the fee receiver are fixed in the constructor,
+the commitment does not include the token, and signatures are `v, r, s` only. The forwarder in
+this repository starts from it. [`RETROSPECTIVE.md`](RETROSPECTIVE.md) lists what changed.
 
-## JPYC gateway
+## x402
 
-- [`cipherwebllc/x402-jpyc-gateway` at `56ea018`](https://github.com/cipherwebllc/x402-jpyc-gateway/tree/56ea018183fc23ab6f891010be85e7dadb78a513)
-
-This is a small application/gateway integration rather than the primary forwarder source. It is
-useful later for comparing the resource-server and facilitator boundary.
-
-The repositories are deliberately not cloned into this project: OpenPay and the x402 fork are
-large, and pinned raw files can be consulted through GitHub only when needed.
+The SDK code is developed against the fork in [`forks/x402`](forks/x402), branch
+`feat/payto-split`. The reproduction in `repro/` runs the SDK as upstream published it at the
+commit the Makefile pins as `X402_UPSTREAM_COMMIT`.

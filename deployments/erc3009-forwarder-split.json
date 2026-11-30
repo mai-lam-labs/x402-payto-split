@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "status": "provisional",
+  "specificationVersion": "1.0",
+  "contract": "ERC3009ForwarderSplit",
+  "interfaceId": "0xb9f7e022",
+  "compiler": {
+    "version": "0.8.39+commit.ce47f2c8",
+    "evmVersion": "paris",
+    "optimizer": {
+      "enabled": true,
+      "runs": 1000000
+    },
+    "viaIR": true,
+    "bytecodeHash": "none",
+    "cborMetadata": false
+  },
+  "factory": {
+    "name": "Arachnid deterministic deployment proxy",
+    "address": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+    "source": "https://github.com/Arachnid/deterministic-deployment-proxy",
+    "runtimeCodeHash": "0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989"
+  },
+  "salt": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "initCode": {
+    "artifact": "dist/foundry/ERC3009ForwarderSplit.sol/ERC3009ForwarderSplit.json",
+    "exactCopy": "deployments/erc3009-forwarder-split.initcode.hex",
+    "bytes": 3230,
+    "keccak256": "0xb2f96a1ddf07165c03daa3e2e25cfed51f092b057b09513646b9cfecf4989764"
+  },
+  "runtimeCode": {
+    "bytes": 3198,
+    "keccak256": "0x0dfe566a1957c1b60ea9da8d852f6385183be9fe1ab3f7db78f503b7248cbd0d"
+  },
+  "deployment": {
+    "status": "provisional-target",
+    "address": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5",
+    "calldata": "deployments/erc3009-forwarder-split.calldata.hex",
+    "calldataFormat": "bytes32 salt || contract initCode",
+    "calldataBytes": 3262,
+    "calldataKeccak256": "0x4740bdba48a48a4cf018d0a1d7c0835af0adcd0b11018039abec2f6b7c010d9a"
+  }
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-pragma solidity 0.8.30;
+pragma solidity 0.8.39;
 
-import { Eip3009ForwarderSplit } from "../src/Eip3009ForwarderSplit.sol";
+import { ERC3009ForwarderSplit, IERC3009ForwarderSplit } from "../src/ERC3009ForwarderSplit.sol";
 
 interface VmVector {
     function chainId(uint256 newChainId) external;
@@ -46,9 +46,22 @@ contract ForwarderSplitVectorTest {
     }
 
     function testLanguageNeutralCommitmentAndCalldataVector() public {
-        string memory json = vm.readFile("vectors/eip3009-forwarder-split.json");
+        string memory json = vm.readFile("vectors/erc3009-forwarder-split.json");
         (address forwarderAddress, VectorFields memory fields, bytes32 nonce) = _commitment(json);
 
+        require(fields.feeReceiver != address(0), "vector names no fee receiver");
+        _assertCalldata(json, fields);
+        _assertWireMapping(json, fields);
+        _assertTypedData(json, fields, forwarderAddress, nonce, true);
+    }
+
+    /// @dev With a zero fee recipient the payer commits to the zero address, and the settlement
+    ///      call carries it. The forwarder pays the fee to whoever makes the call.
+    function testZeroFeeRecipientVector() public {
+        string memory json = vm.readFile("vectors/erc3009-forwarder-split.submitter.json");
+        (address forwarderAddress, VectorFields memory fields, bytes32 nonce) = _commitment(json);
+
+        require(fields.feeReceiver == address(0), "vector names a fee receiver");
         _assertCalldata(json, fields);
         _assertWireMapping(json, fields);
         _assertTypedData(json, fields, forwarderAddress, nonce, true);
@@ -57,7 +70,7 @@ contract ForwarderSplitVectorTest {
     /// @dev The bytes vector carries a 65-byte signature that is not ECDSA. It must be passed
     ///      unchanged to the bytes overload; its length must not select the v, r, s overload.
     function testBytesSignatureVector() public {
-        string memory json = vm.readFile("vectors/eip3009-forwarder-split.bytes.json");
+        string memory json = vm.readFile("vectors/erc3009-forwarder-split.bytes.json");
         (address forwarderAddress, VectorFields memory fields, bytes32 nonce) = _commitment(json);
 
         _assertWireMapping(json, fields);
@@ -68,18 +81,20 @@ contract ForwarderSplitVectorTest {
         bytes memory calldataExpected = abi.encodeWithSelector(
             bytes4(
                 keccak256(
-                    "settle(address,address,address,uint256,address,uint256,uint256,uint256,bytes32,bytes)"
+                    "settle((address,address,address,uint256,address,uint256,uint256,uint256,bytes32),bytes)"
                 )
             ),
-            fields.token,
-            fields.from,
-            fields.merchant,
-            fields.merchantValue,
-            fields.feeReceiver,
-            fields.feeValue,
-            fields.validAfter,
-            fields.validBefore,
-            fields.intentSalt,
+            IERC3009ForwarderSplit.Split(
+                fields.token,
+                fields.from,
+                fields.merchant,
+                fields.merchantValue,
+                fields.feeReceiver,
+                fields.feeValue,
+                fields.validAfter,
+                fields.validBefore,
+                fields.intentSalt
+            ),
             signature
         );
         require(
@@ -95,28 +110,26 @@ contract ForwarderSplitVectorTest {
         returns (address forwarderAddress, VectorFields memory fields, bytes32 nonce)
     {
         forwarderAddress = vm.parseJsonAddress(json, ".commitment.forwarder");
-        Eip3009ForwarderSplit implementation = new Eip3009ForwarderSplit();
+        ERC3009ForwarderSplit implementation = new ERC3009ForwarderSplit();
         vm.etch(forwarderAddress, address(implementation).code);
         vm.chainId(vm.parseJsonUint(json, ".commitment.chainId"));
 
-        Eip3009ForwarderSplit forwarder = Eip3009ForwarderSplit(forwarderAddress);
+        ERC3009ForwarderSplit forwarder = ERC3009ForwarderSplit(forwarderAddress);
         fields = _readFields(json);
         nonce = forwarder.computeNonce(
-            fields.token,
-            fields.from,
-            fields.merchant,
-            fields.merchantValue,
-            fields.feeReceiver,
-            fields.feeValue,
-            fields.validAfter,
-            fields.validBefore,
-            fields.intentSalt
+            IERC3009ForwarderSplit.Split(
+                fields.token,
+                fields.from,
+                fields.merchant,
+                fields.merchantValue,
+                fields.feeReceiver,
+                fields.feeValue,
+                fields.validAfter,
+                fields.validBefore,
+                fields.intentSalt
+            )
         );
         require(nonce == vm.parseJsonBytes32(json, ".nonce"), "nonce vector mismatch");
-        require(
-            forwarder.COMMIT_VERSION() == vm.parseJsonBytes32(json, ".commitVersion"),
-            "commit version mismatch"
-        );
     }
 
     /// @dev The wire requirement must map onto the commitment as the specification states:
@@ -139,7 +152,7 @@ contract ForwarderSplitVectorTest {
         require(amount - feeAmount == fields.merchantValue, "wire merchant amount");
     }
 
-    /// @dev Recomputes the EIP-712 digest without the SDK and, for an ECDSA vector, recovers the
+    /// @dev Recomputes the ERC-712 digest without the SDK and, for an ECDSA vector, recovers the
     ///      signer.
     function _assertTypedData(
         string memory json,
@@ -202,18 +215,20 @@ contract ForwarderSplitVectorTest {
         bytes memory calldataExpected = abi.encodeWithSelector(
             bytes4(
                 keccak256(
-                    "settle(address,address,address,uint256,address,uint256,uint256,uint256,bytes32,uint8,bytes32,bytes32)"
+                    "settle((address,address,address,uint256,address,uint256,uint256,uint256,bytes32),uint8,bytes32,bytes32)"
                 )
             ),
-            fields.token,
-            fields.from,
-            fields.merchant,
-            fields.merchantValue,
-            fields.feeReceiver,
-            fields.feeValue,
-            fields.validAfter,
-            fields.validBefore,
-            fields.intentSalt,
+            IERC3009ForwarderSplit.Split(
+                fields.token,
+                fields.from,
+                fields.merchant,
+                fields.merchantValue,
+                fields.feeReceiver,
+                fields.feeValue,
+                fields.validAfter,
+                fields.validBefore,
+                fields.intentSalt
+            ),
             v,
             r,
             s

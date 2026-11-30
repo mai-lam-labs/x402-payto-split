@@ -2,22 +2,31 @@
   "description": "Payments a split facilitator must refuse. Each case is a valid vector with the listed changes applied.",
   "scheme": "split",
   "bases": {
-    "vrs": "eip3009-forwarder-split.json",
-    "bytes": "eip3009-forwarder-split.bytes.json"
+    "vrs": "erc3009-forwarder-split.json",
+    "bytes": "erc3009-forwarder-split.bytes.json",
+    "submitter": "erc3009-forwarder-split.submitter.json"
   },
   "howToApply": "Load the base vector, then for each change set or remove the value at `path` (a list of object keys from the vector's root). Verify the resulting `paymentPayload` against the resulting `paymentRequirements`.",
   "evaluation": {
     "time": "1700000100",
     "facilitator": {
       "feeRecipient": "0x3333333333333333333333333333333333333333",
-      "bytesSignatureAssets": {
-        "eip155:8453": [
-          "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
-        ]
+      "assets": {
+        "eip155:8453": {
+          "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
+            "vrs": {
+              "flatFee": "10000"
+            },
+            "bytes": {
+              "flatFee": "10000"
+            }
+          }
+        }
       }
     },
-    "chainState": "The forwarder holds the published code, the asset has code, the authorization is unused and the payer's balance covers the total. Rules that depend on other chain state are not covered by these cases.",
-    "ruleOrder": "`invalidReason` is the first rule that fails when the rules of specification section 6 are checked in order. A case's `at` and `facilitator` fields replace the defaults above."
+    "validVectors": "Each base vector is accepted unchanged by a facilitator whose fee recipient is the one that vector names. The submitter vector names the zero address, so it is accepted by a facilitator that is paid as whoever submits the settlement.",
+    "chainState": "The forwarder holds the expected code, the asset has code, the authorization is unused and the payer's balance covers the total. Rules that depend on other chain state are not covered by these cases.",
+    "ruleOrder": "`invalidReason` is the first rule that fails when the verification rules of the specification that need neither the clock nor the chain are checked in order, followed by rules 11 and 13. The facilitator accepts a fee that is at least what its schedule suggests. A case's `at` field replaces the default time, and the fields of its `facilitator` replace the same fields of the default facilitator."
   },
   "cases": [
     {
@@ -244,7 +253,7 @@
             "extra",
             "signatureFormat"
           ],
-          "value": "eip6492"
+          "value": "raw"
         }
       ],
       "invalidReason": "invalid_split_evm_extra"
@@ -265,7 +274,22 @@
       "invalidReason": "invalid_split_evm_extra"
     },
     {
-      "name": "extra-unpublished-forwarder",
+      "name": "extra-missing-forwarder",
+      "base": "vrs",
+      "changes": [
+        {
+          "path": [
+            "paymentRequirements",
+            "extra",
+            "forwarder"
+          ],
+          "remove": true
+        }
+      ],
+      "invalidReason": "invalid_split_evm_extra"
+    },
+    {
+      "name": "extra-unsupported-forwarder",
       "base": "vrs",
       "changes": [
         {
@@ -302,46 +326,35 @@
       "invalidReason": "invalid_network"
     },
     {
-      "name": "bytes-format-not-permitted-for-asset",
+      "name": "format-not-listed-for-asset",
       "base": "bytes",
       "changes": [],
       "facilitator": {
-        "bytesSignatureAssets": {}
+        "assets": {
+          "eip155:8453": {
+            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
+              "vrs": {
+                "flatFee": "10000"
+              }
+            }
+          }
+        }
       },
       "invalidReason": "invalid_split_evm_signature_format"
     },
     {
-      "name": "fee-recipient-zero",
+      "name": "asset-not-listed",
       "base": "vrs",
-      "changes": [
-        {
-          "path": [
-            "paymentRequirements",
-            "extra",
-            "feeRecipient"
-          ],
-          "value": "0x0000000000000000000000000000000000000000"
+      "changes": [],
+      "facilitator": {
+        "assets": {
+          "eip155:8453": {}
         }
-      ],
-      "invalidReason": "invalid_split_evm_recipients"
+      },
+      "invalidReason": "invalid_split_evm_signature_format"
     },
     {
-      "name": "fee-recipient-is-merchant",
-      "base": "vrs",
-      "changes": [
-        {
-          "path": [
-            "paymentRequirements",
-            "extra",
-            "feeRecipient"
-          ],
-          "value": "0x2222222222222222222222222222222222222222"
-        }
-      ],
-      "invalidReason": "invalid_split_evm_recipients"
-    },
-    {
-      "name": "pay-to-is-forwarder",
+      "name": "pay-to-zero",
       "base": "vrs",
       "changes": [
         {
@@ -349,7 +362,45 @@
             "paymentRequirements",
             "payTo"
           ],
-          "value": "0x2Bb6cd32C422fC870F43CaCA05348C98D7CaE9AD"
+          "value": "0x0000000000000000000000000000000000000000"
+        }
+      ],
+      "invalidReason": "invalid_split_evm_recipients"
+    },
+    {
+      "name": "asset-zero",
+      "base": "vrs",
+      "changes": [
+        {
+          "path": [
+            "paymentRequirements",
+            "asset"
+          ],
+          "value": "0x0000000000000000000000000000000000000000"
+        },
+        {
+          "path": [
+            "paymentPayload",
+            "accepted",
+            "asset"
+          ],
+          "value": "0x0000000000000000000000000000000000000000"
+        }
+      ],
+      "invalidReason": "invalid_split_evm_recipients"
+    },
+    {
+      "name": "payer-zero",
+      "base": "vrs",
+      "changes": [
+        {
+          "path": [
+            "paymentPayload",
+            "payload",
+            "authorization",
+            "from"
+          ],
+          "value": "0x0000000000000000000000000000000000000000"
         }
       ],
       "invalidReason": "invalid_split_evm_recipients"
@@ -387,7 +438,7 @@
       "invalidReason": "invalid_split_evm_amount_mismatch"
     },
     {
-      "name": "intent-salt-zero",
+      "name": "intent-salt-not-bytes32",
       "base": "vrs",
       "changes": [
         {
@@ -397,7 +448,7 @@
             "authorization",
             "intentSalt"
           ],
-          "value": "0x0000000000000000000000000000000000000000000000000000000000000000"
+          "value": "0x1234"
         }
       ],
       "invalidReason": "invalid_split_evm_intent_salt"
@@ -422,6 +473,22 @@
           "value": "0x4444444444444444444444444444444444444444"
         }
       ],
+      "facilitator": {
+        "assets": {
+          "eip155:8453": {
+            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
+              "vrs": {
+                "flatFee": "10000"
+              }
+            },
+            "0x4444444444444444444444444444444444444444": {
+              "vrs": {
+                "flatFee": "10000"
+              }
+            }
+          }
+        }
+      },
       "invalidReason": "invalid_split_evm_nonce_mismatch"
     },
     {
@@ -493,6 +560,36 @@
       "invalidReason": "invalid_split_evm_nonce_mismatch"
     },
     {
+      "name": "committed-fee-recipient-zero",
+      "base": "vrs",
+      "changes": [
+        {
+          "path": [
+            "paymentRequirements",
+            "extra",
+            "feeRecipient"
+          ],
+          "value": "0x0000000000000000000000000000000000000000"
+        }
+      ],
+      "invalidReason": "invalid_split_evm_nonce_mismatch"
+    },
+    {
+      "name": "committed-fee-recipient-is-merchant",
+      "base": "vrs",
+      "changes": [
+        {
+          "path": [
+            "paymentRequirements",
+            "extra",
+            "feeRecipient"
+          ],
+          "value": "0x2222222222222222222222222222222222222222"
+        }
+      ],
+      "invalidReason": "invalid_split_evm_nonce_mismatch"
+    },
+    {
       "name": "committed-fee-amount",
       "base": "vrs",
       "changes": [
@@ -540,6 +637,22 @@
       "invalidReason": "invalid_split_evm_nonce_mismatch"
     },
     {
+      "name": "committed-intent-salt-zero",
+      "base": "vrs",
+      "changes": [
+        {
+          "path": [
+            "paymentPayload",
+            "payload",
+            "authorization",
+            "intentSalt"
+          ],
+          "value": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "invalidReason": "invalid_split_evm_nonce_mismatch"
+    },
+    {
       "name": "committed-intent-salt",
       "base": "vrs",
       "changes": [
@@ -575,6 +688,24 @@
           "value": "eip155:1"
         }
       ],
+      "facilitator": {
+        "assets": {
+          "eip155:8453": {
+            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
+              "vrs": {
+                "flatFee": "10000"
+              }
+            }
+          },
+          "eip155:1": {
+            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
+              "vrs": {
+                "flatFee": "10000"
+              }
+            }
+          }
+        }
+      },
       "invalidReason": "invalid_split_evm_nonce_mismatch"
     },
     {
@@ -603,7 +734,7 @@
             "payload",
             "signature"
           ],
-          "value": "0x45308df555745cf288cb45049c69db020004e6984e0c26e4a3443c75ba79804e6f2ec81f84a5745b0250053c98914b34e5e5fa24b6420fdb2710338946803cc11b"
+          "value": "0xb82eb1c416ea9d69332defbc4f21edc88fff467bcbe735345c0207d6fcb9c76428fb224b6deaffd3eb601c7cf35720145214555b32a39e9e5c9ddba2c6c729c91c"
         }
       ],
       "invalidReason": "invalid_split_evm_signature"
@@ -618,22 +749,7 @@
             "payload",
             "signature"
           ],
-          "value": "0x30a9cd7d97ce64f1f76de1c2fbcc62db15eed97a1cbea0a5a09a86dcbe8d2e2d048807e57a265123ec396c438c4974aa59f622b5f1c2b898ed7f04d28ed09b3f1c"
-        }
-      ],
-      "invalidReason": "invalid_split_evm_signature"
-    },
-    {
-      "name": "signature-non-canonical",
-      "base": "vrs",
-      "changes": [
-        {
-          "path": [
-            "paymentPayload",
-            "payload",
-            "signature"
-          ],
-          "value": "0x9df30f295beda58d2799c7dd21521e6dad88a16652f8af692965e68c55b937f79878334fde2c77981a2a1e5462bbaf67ac9cb06fea98ed6760aefcb5b1f13e1f1c"
+          "value": "0xba2b1cd34069f76548d6506e306959dc5bc1403adb21c8af2ad50a71115194f7158dd770b3a677755274f7338d29d0f4e99e93db31f9d7ef79801de1ebf4fe5d1c"
         }
       ],
       "invalidReason": "invalid_split_evm_signature"
@@ -648,7 +764,7 @@
             "payload",
             "signature"
           ],
-          "value": "0x9df30f295beda58d2799c7dd21521e6dad88a16652f8af692965e68c55b937f76787ccb021d38867e5d5e1ab9d4450970e122c76c4afb2d45f2361d71e4503221b00"
+          "value": "0x250ca3ab2cdcbb116d0168cd169b232b67a53d7e7e16c0694e55e52a2251a19b2166e1797affe69d125d5f0a5e1f78cbc52ce3d8797cac39f57ffd32bf5bbb331c00"
         }
       ],
       "invalidReason": "invalid_split_evm_signature"
@@ -684,21 +800,6 @@
       "invalidReason": "invalid_split_evm_signature"
     },
     {
-      "name": "signature-erc6492-wrapped",
-      "base": "bytes",
-      "changes": [
-        {
-          "path": [
-            "paymentPayload",
-            "payload",
-            "signature"
-          ],
-          "value": "0xababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab6492649264926492649264926492649264926492649264926492649264926492"
-        }
-      ],
-      "invalidReason": "invalid_split_evm_undeployed_wallet"
-    },
-    {
       "name": "not-yet-valid",
       "base": "vrs",
       "changes": [],
@@ -718,6 +819,38 @@
       "changes": [],
       "facilitator": {
         "feeRecipient": "0x4444444444444444444444444444444444444444"
+      },
+      "invalidReason": "invalid_split_evm_fee_not_accepted"
+    },
+    {
+      "name": "fee-recipient-named-but-facilitator-is-paid-as-submitter",
+      "base": "vrs",
+      "changes": [],
+      "facilitator": {
+        "feeRecipient": "0x0000000000000000000000000000000000000000"
+      },
+      "invalidReason": "invalid_split_evm_fee_not_accepted"
+    },
+    {
+      "name": "fee-recipient-zero-but-facilitator-names-an-address",
+      "base": "submitter",
+      "changes": [],
+      "invalidReason": "invalid_split_evm_fee_not_accepted"
+    },
+    {
+      "name": "fee-below-the-facilitator-schedule",
+      "base": "vrs",
+      "changes": [],
+      "facilitator": {
+        "assets": {
+          "eip155:8453": {
+            "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
+              "vrs": {
+                "flatFee": "10001"
+              }
+            }
+          }
+        }
       },
       "invalidReason": "invalid_split_evm_fee_not_accepted"
     }

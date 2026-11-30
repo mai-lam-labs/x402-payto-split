@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-pragma solidity 0.8.30;
+pragma solidity 0.8.39;
 
-import { Eip3009ForwarderSplit } from "../src/Eip3009ForwarderSplit.sol";
+import { ERC3009ForwarderSplit, IERC3009ForwarderSplit } from "../src/ERC3009ForwarderSplit.sol";
 
 interface VmUsdc {
     function addr(uint256 privateKey) external returns (address);
@@ -10,6 +10,7 @@ interface VmUsdc {
         returns (uint8 v, bytes32 r, bytes32 s);
     function chainId(uint256 newChainId) external;
     function warp(uint256 timestamp) external;
+    function prank(address sender) external;
     function readFile(string calldata path) external view returns (string memory data);
     function parseBytes(string calldata stringifiedValue) external pure returns (bytes memory value);
     function etch(address target, bytes calldata newRuntimeBytecode) external;
@@ -95,7 +96,7 @@ contract UsdcIntegrationTest {
     uint256 private constant _VALID_AFTER = 900;
     uint256 private constant _VALID_BEFORE = 2_000;
 
-    Eip3009ForwarderSplit private forwarder;
+    ERC3009ForwarderSplit private forwarder;
     IUsdcFiatToken private usdc;
     address private payer;
     address private merchant;
@@ -107,7 +108,7 @@ contract UsdcIntegrationTest {
         _installMainnetUsdcRuntime();
         _initializeUsdc();
 
-        forwarder = new Eip3009ForwarderSplit();
+        forwarder = new ERC3009ForwarderSplit();
         payer = vm.addr(_PAYER_KEY);
         merchant = address(0xBEEF);
         feeReceiver = address(0xFEE);
@@ -120,15 +121,17 @@ contract UsdcIntegrationTest {
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(_PAYER_KEY, _digest(payer, nonce));
 
         forwarder.settle(
-            _USDC,
-            payer,
-            merchant,
-            _MERCHANT_VALUE,
-            feeReceiver,
-            _FEE_VALUE,
-            _VALID_AFTER,
-            _VALID_BEFORE,
-            salt,
+            IERC3009ForwarderSplit.Split(
+                _USDC,
+                payer,
+                merchant,
+                _MERCHANT_VALUE,
+                feeReceiver,
+                _FEE_VALUE,
+                _VALID_AFTER,
+                _VALID_BEFORE,
+                salt
+            ),
             v,
             r,
             s
@@ -152,15 +155,17 @@ contract UsdcIntegrationTest {
         _assertTrue(usdc.mint(address(wallet), _MERCHANT_VALUE + _FEE_VALUE), "wallet mint failed");
 
         forwarder.settle(
-            _USDC,
-            address(wallet),
-            merchant,
-            _MERCHANT_VALUE,
-            feeReceiver,
-            _FEE_VALUE,
-            _VALID_AFTER,
-            _VALID_BEFORE,
-            salt,
+            IERC3009ForwarderSplit.Split(
+                _USDC,
+                address(wallet),
+                merchant,
+                _MERCHANT_VALUE,
+                feeReceiver,
+                _FEE_VALUE,
+                _VALID_AFTER,
+                _VALID_BEFORE,
+                salt
+            ),
             arbitrarySignature
         );
 
@@ -183,18 +188,20 @@ contract UsdcIntegrationTest {
                 abi.encodeWithSelector(
                     bytes4(
                         keccak256(
-                            "settle(address,address,address,uint256,address,uint256,uint256,uint256,bytes32,bytes)"
+                            "settle((address,address,address,uint256,address,uint256,uint256,uint256,bytes32),bytes)"
                         )
                     ),
-                    _USDC,
-                    address(wallet),
-                    merchant,
-                    _MERCHANT_VALUE,
-                    feeReceiver,
-                    _FEE_VALUE,
-                    _VALID_AFTER,
-                    _VALID_BEFORE,
-                    salt,
+                    IERC3009ForwarderSplit.Split(
+                        _USDC,
+                        address(wallet),
+                        merchant,
+                        _MERCHANT_VALUE,
+                        feeReceiver,
+                        _FEE_VALUE,
+                        _VALID_AFTER,
+                        _VALID_BEFORE,
+                        salt
+                    ),
                     unapprovedSignature
                 )
             );
@@ -234,15 +241,17 @@ contract UsdcIntegrationTest {
     function testRealUsdcZeroFeeEoaSettlementThroughBytesOverload() public {
         bytes32 salt = keccak256("real-usdc-zero-fee");
         bytes32 nonce = forwarder.computeNonce(
-            _USDC,
-            payer,
-            merchant,
-            _MERCHANT_VALUE,
-            feeReceiver,
-            0,
-            _VALID_AFTER,
-            _VALID_BEFORE,
-            salt
+            IERC3009ForwarderSplit.Split(
+                _USDC,
+                payer,
+                merchant,
+                _MERCHANT_VALUE,
+                feeReceiver,
+                0,
+                _VALID_AFTER,
+                _VALID_BEFORE,
+                salt
+            )
         );
         bytes32 structHash = keccak256(
             abi.encode(
@@ -260,15 +269,17 @@ contract UsdcIntegrationTest {
         );
 
         forwarder.settle(
-            _USDC,
-            payer,
-            merchant,
-            _MERCHANT_VALUE,
-            feeReceiver,
-            0,
-            _VALID_AFTER,
-            _VALID_BEFORE,
-            salt,
+            IERC3009ForwarderSplit.Split(
+                _USDC,
+                payer,
+                merchant,
+                _MERCHANT_VALUE,
+                feeReceiver,
+                0,
+                _VALID_AFTER,
+                _VALID_BEFORE,
+                salt
+            ),
             abi.encodePacked(r, s, v)
         );
 
@@ -297,6 +308,50 @@ contract UsdcIntegrationTest {
         usdc = IUsdcFiatToken(_USDC);
     }
 
+    /// @dev With a zero fee receiver the real token pays the fee to whoever calls `settle`.
+    function testRealUsdcZeroFeeReceiverPaysTheCaller() public {
+        address submitter = address(0x5B17);
+        bytes32 salt = keccak256("real-usdc-submitter");
+        bytes32 nonce = forwarder.computeNonce(
+            IERC3009ForwarderSplit.Split(
+                _USDC,
+                payer,
+                merchant,
+                _MERCHANT_VALUE,
+                address(0),
+                _FEE_VALUE,
+                _VALID_AFTER,
+                _VALID_BEFORE,
+                salt
+            )
+        );
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(_PAYER_KEY, _digest(payer, nonce));
+
+        vm.prank(submitter);
+        forwarder.settle(
+            IERC3009ForwarderSplit.Split(
+                _USDC,
+                payer,
+                merchant,
+                _MERCHANT_VALUE,
+                address(0),
+                _FEE_VALUE,
+                _VALID_AFTER,
+                _VALID_BEFORE,
+                salt
+            ),
+            v,
+            r,
+            s
+        );
+
+        _assertEq(usdc.balanceOf(merchant), _MERCHANT_VALUE, "merchant USDC balance");
+        _assertEq(usdc.balanceOf(submitter), _FEE_VALUE, "submitter USDC balance");
+        _assertEq(usdc.balanceOf(feeReceiver), 0, "fee receiver USDC balance");
+        _assertEq(usdc.balanceOf(address(forwarder)), 0, "forwarder retained USDC");
+        _assertTrue(usdc.authorizationState(payer, nonce), "authorization not consumed");
+    }
+
     function _initializeUsdc() private {
         usdc.initialize(
             "USD Coin", "USDC", "USD", 6, address(this), address(this), address(this), address(this)
@@ -323,15 +378,17 @@ contract UsdcIntegrationTest {
 
     function _nonce(address from, bytes32 salt) private view returns (bytes32) {
         return forwarder.computeNonce(
-            _USDC,
-            from,
-            merchant,
-            _MERCHANT_VALUE,
-            feeReceiver,
-            _FEE_VALUE,
-            _VALID_AFTER,
-            _VALID_BEFORE,
-            salt
+            IERC3009ForwarderSplit.Split(
+                _USDC,
+                from,
+                merchant,
+                _MERCHANT_VALUE,
+                feeReceiver,
+                _FEE_VALUE,
+                _VALID_AFTER,
+                _VALID_BEFORE,
+                salt
+            )
         );
     }
 

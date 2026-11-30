@@ -1,0 +1,89 @@
+{
+  "scheme": "split",
+  "canonicalDeployment": false,
+  "deploymentStatus": "provisional",
+  "description": "Reference vector for the split scheme with a zero fee recipient: the payer commits to the zero address, and the forwarder pays the fee to whoever calls settle. The commitment and the settlement calldata contain the zero address.",
+  "privateKey": "0x00000000000000000000000000000000000000000000000000000000000a11ce",
+  "paymentRequirements": {
+    "scheme": "split",
+    "network": "eip155:8453",
+    "amount": "5010000",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0x2222222222222222222222222222222222222222",
+    "maxTimeoutSeconds": 3600,
+    "extra": {
+      "name": "USD Coin",
+      "version": "2",
+      "feeRecipient": "0x0000000000000000000000000000000000000000",
+      "feeAmount": "10000",
+      "signatureFormat": "vrs",
+      "forwarder": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5"
+    }
+  },
+  "commitment": {
+    "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "from": "0xe05fcC23807536bEe418f142D19fa0d21BB0cfF7",
+    "merchant": "0x2222222222222222222222222222222222222222",
+    "merchantValue": "5000000",
+    "feeReceiver": "0x0000000000000000000000000000000000000000",
+    "feeValue": "10000",
+    "validAfter": "1700000000",
+    "validBefore": "1700003600",
+    "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "chainId": "8453",
+    "forwarder": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5"
+  },
+  "nonce": "0x6e1cc0f95406d344c2271353c70c9cabe74f4bf5e2928580194ce6bba461f195",
+  "typedData": {
+    "domain": {
+      "name": "USD Coin",
+      "version": "2",
+      "chainId": 8453,
+      "verifyingContract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+    },
+    "primaryType": "ReceiveWithAuthorization",
+    "message": {
+      "from": "0xe05fcC23807536bEe418f142D19fa0d21BB0cfF7",
+      "to": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5",
+      "value": "5010000",
+      "validAfter": "1700000000",
+      "validBefore": "1700003600",
+      "nonce": "0x6e1cc0f95406d344c2271353c70c9cabe74f4bf5e2928580194ce6bba461f195"
+    },
+    "digest": "0x74bc6759ae5db53eeaa74c2893945598c2e6abafa07584b20a0087ae673c918d",
+    "signature": "0x3cb54e7fb11c5f9c8923b03929980ba65262ce56d3be8c57517fb2d6910b10d53507d3454e5f321f4e3ecdbdb0c52a19530cf747016309e0547f1a9fc508c3251c"
+  },
+  "signatureFormat": "vrs",
+  "settlementCalldata": "0x8676e612000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000e05fcc23807536bee418f142d19fa0d21bb0cff7000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000004c4b4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000006553f100000000000000000000000000000000000000000000000000000000006553ff100102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20000000000000000000000000000000000000000000000000000000000000001c3cb54e7fb11c5f9c8923b03929980ba65262ce56d3be8c57517fb2d6910b10d53507d3454e5f321f4e3ecdbdb0c52a19530cf747016309e0547f1a9fc508c325",
+  "paymentPayload": {
+    "x402Version": 2,
+    "accepted": {
+      "scheme": "split",
+      "network": "eip155:8453",
+      "amount": "5010000",
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "payTo": "0x2222222222222222222222222222222222222222",
+      "maxTimeoutSeconds": 3600,
+      "extra": {
+        "name": "USD Coin",
+        "version": "2",
+        "feeRecipient": "0x0000000000000000000000000000000000000000",
+        "feeAmount": "10000",
+        "signatureFormat": "vrs",
+        "forwarder": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5"
+      }
+    },
+    "payload": {
+      "authorization": {
+        "from": "0xe05fcC23807536bEe418f142D19fa0d21BB0cfF7",
+        "to": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5",
+        "value": "5010000",
+        "validAfter": "1700000000",
+        "validBefore": "1700003600",
+        "nonce": "0x6e1cc0f95406d344c2271353c70c9cabe74f4bf5e2928580194ce6bba461f195",
+        "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+      },
+      "signature": "0x3cb54e7fb11c5f9c8923b03929980ba65262ce56d3be8c57517fb2d6910b10d53507d3454e5f321f4e3ecdbdb0c52a19530cf747016309e0547f1a9fc508c3251c"
+    }
+  }
+}
