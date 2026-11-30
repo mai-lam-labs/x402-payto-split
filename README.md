@@ -127,7 +127,8 @@ Pushing a tag `vMAJOR.MINOR.PATCH` runs [`.github/workflows/release.yml`](.githu
 It bootstraps without a cache, runs `make check` and `make repro-stranding`, writes the release
 files, attests their build provenance, and publishes them as a release. Tags `v0.*` are
 pre-releases. The release notes give the commands that verify the release attestation, the build
-provenance and the checksums.
+provenance and the checksums. Other tags, such as `v0.1.0-rc.1`, start nothing when pushed;
+`gh workflow run release.yml --ref v0.1.0-rc.1` builds one as a draft release.
 
 ## Licence
 
