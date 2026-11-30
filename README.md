@@ -37,10 +37,12 @@ change:
   Forge suite that includes the real Ethereum USDC runtime code.
 - **Deployment artifacts:** exact initcode, calldata and hashes under [`deployments/`](deployments/).
 - **Vectors:** under [`vectors/`](vectors/): a valid payment for each asset transfer method, one
-  with a zero fee recipient, and a set of invalid cases. The SDK and the contract tests both check them.
+  with a zero fee recipient, and a set of invalid cases. The SDK checks all of them and the
+  contract tests check the valid ones.
 - **SDK:** client, resource server and facilitator for the scheme in the x402 fork, under
   [`forks/x402/typescript/packages/mechanisms/evm/src/split/`](forks/x402/typescript/packages/mechanisms/evm/src/split/).
-  The fork's `exact` scheme is unmodified.
+  The fork's branch `feat/payto-split` is current upstream x402 plus two commits, the
+  specification and the SDK. The fork's `exact` scheme is unmodified.
 - **End-to-end run:** [`e2e/split.ts`](e2e/split.ts) drives client, server and facilitator against
   the USDC runtime and the forwarder deployed through the deterministic deployment proxy.
 - **Reproduction:** [`repro/legacy-client-stranding.ts`](repro/legacy-client-stranding.ts) shows the
@@ -49,12 +51,11 @@ change:
 ## Status
 
 Everything above is implemented and passes `make check`. Nothing is audited, the forwarder
-address is provisional, and the specification is a draft that has not been submitted upstream.
-A facilitator publishes a suggested fee schedule in `/supported`, and the reference resource
-server prices from it. A quote for one particular payment is outside the scheme. The reference
-facilitator follows every requirement of the specification and does not follow two of its
-recommendations; [`TODO.md`](TODO.md) lists them.
-[TODO.md](TODO.md) lists the remaining work.
+address is provisional, and the specification is a draft, prepared for an upstream pull request
+from the fork's branch `specs/split-scheme`. A facilitator publishes a suggested fee schedule in
+`/supported`, and the reference resource server prices from it. A quote for one particular payment
+is outside the scheme. [`TODO.md`](TODO.md) lists the remaining work, including what the reference
+implementation does not yet do.
 
 ## Development environment
 
@@ -113,6 +114,20 @@ with `--network none`. [`.github/workflows/check.yml`](.github/workflows/check.y
 four commands.
 
 `make clean` removes `dist/` and leaves `.cache/` in place.
+
+### Releases
+
+`make release-artifacts` writes the files of a release to `dist/release/`, with `SHA256SUMS`: the
+deployment manifest, creation code and deployment calldata; the runtime code, ABI and solc standard
+JSON input derived from the build; the vectors; and the two specification documents. It compiles
+the standard JSON input with the pinned solc and fails unless the result matches the Forge build
+byte for byte. Two runs on the same commit produce identical files.
+
+Pushing a tag `vMAJOR.MINOR.PATCH` runs [`.github/workflows/release.yml`](.github/workflows/release.yml).
+It bootstraps without a cache, runs `make check` and `make repro-stranding`, writes the release
+files, attests their build provenance, and publishes them as a release. Tags `v0.*` are
+pre-releases. The release notes give the commands that verify the release attestation, the build
+provenance and the checksums.
 
 ## Licence
 

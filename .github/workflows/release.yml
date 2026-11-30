@@ -1,0 +1,134 @@
+name: release
+
+# Builds a release from a version tag. The build job runs every check the check workflow runs,
+# from a clean bootstrap with no cache, and writes the release files with `make release-artifacts`.
+# The release job attests their build provenance, uploads them to a draft release and publishes it.
+# With immutable releases enabled, publishing locks the tag and the files, and GitHub attests the
+# release.
+#
+# Pushing a tag vMAJOR.MINOR.PATCH publishes. Other tags, such as v0.1.0-rc.1, start nothing when
+# pushed: running the workflow by hand on one stops at a draft unless `publish` is set, so the
+# pipeline can be tried without a permanent release.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build the release from"
+        required: true
+        type: string
+      publish:
+        description: "Publish the release; otherwise it stays a draft"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tag and the x402 fork
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          submodules: recursive
+          persist-credentials: false
+
+      # No cache: a release is built from a clean bootstrap, which fetches and checks every pinned
+      # download again.
+      - name: Show what the bootstrap will fetch
+        run: make bootstrap-plan
+
+      - name: Bootstrap (network)
+        run: make bootstrap
+
+      - name: Check (offline)
+        run: make check
+
+      - name: Reproduce the stranding problem of PR 2886 (offline)
+        run: make repro-stranding
+
+      - name: Write the release files (offline)
+        run: make release-artifacts RELEASE_TAG="$TAG"
+
+      - name: Fail if the run changed any tracked file
+        run: |
+          git status --short
+          git -C forks/x402 status --short
+          test -z "$(git status --porcelain --untracked-files=no)"
+          test -z "$(git -C forks/x402 status --porcelain)"
+
+      - name: Keep the release files for the release job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/release/
+            dist/release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Fetch the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+
+      - name: Check the files against their checksums
+        working-directory: dist/release
+        run: sha256sum --check --strict SHA256SUMS
+
+      - name: Attest the build provenance of every file
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/release/*
+
+      # A draft left by an earlier run of this workflow is replaced. A published release is never
+      # touched: the run fails instead.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if existing=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$existing" != "true" ]; then
+              echo "release $TAG is already published"; exit 1
+            fi
+            gh release delete "$TAG" --yes
+          fi
+          case "$TAG" in
+            v0.*|*-*) prerelease=--prerelease ;;
+            *) prerelease= ;;
+          esac
+          gh release create "$TAG" dist/release/* --draft $prerelease --verify-tag \
+            --title "$TAG" --notes-file dist/release-notes.md
+
+      - name: Publish the release
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$TAG" --draft=false

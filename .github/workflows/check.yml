@@ -47,6 +47,9 @@ jobs:
       - name: Reproduce the stranding problem of PR 2886 (offline)
         run: make repro-stranding
 
+      - name: Write the release files (offline)
+        run: make release-artifacts
+
       - name: Fail if the run changed any tracked file
         run: |
           git status --short

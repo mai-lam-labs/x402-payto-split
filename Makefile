@@ -93,7 +93,7 @@ X402_RUNNER = $(X402_MOUNT_POINTS) && docker run --rm --pull=never --network non
 .PHONY: help bootstrap bootstrap-plan clean image-pull foundry-download solc-download \
 	pnpm-download x402-deps x402-core-build x402-upstream-commit x402-status toolchain-status \
 	toolchain-versions verify-tools verify-vendor build test fmt fmt-check vectors vectors-check \
-	deployment deployment-check x402-vector-test x402-typecheck x402-format \
+	deployment deployment-check release-artifacts x402-vector-test x402-typecheck x402-format \
 	x402-format-check x402-test x402-lint x402-build check repro-stranding e2e
 
 help:
@@ -128,6 +128,7 @@ help:
 	@echo "  e2e             run client, server and facilitator end to end on a local chain"
 	@echo "  check           verify tools, formatting, build, tests and the end-to-end run"
 	@echo "  repro-stranding show an unmodified x402 client stranding funds under PR #2886 rev 3"
+	@echo "  release-artifacts write the release files and SHA256SUMS to dist/release/ (offline)"
 	@echo "  clean           remove dist/ build outputs; never removes .cache/"
 
 # Some toolchains deliberately make cache/output files read-only. Run cleanup as container root
@@ -309,6 +310,12 @@ fmt-check: toolchain-status
 
 deployment: build
 	@$(X402_RUNNER) node_modules/.bin/tsx scripts/generate-forwarder-split-deployment.ts
+
+# The files of a release: the checked-in deployment files, vectors and specification, plus the ABI,
+# runtime code and solc standard JSON input derived from the build. The script compiles that input
+# with the pinned solc and fails unless it reproduces the Forge build byte for byte.
+release-artifacts: build
+	@$(RUNNER) node tools/release-artifacts.mjs "/workspace/.cache/tools/solc/$(SOLC_VERSION)/solc" $(RELEASE_TAG)
 
 deployment-check: build
 	@$(X402_RUNNER) node_modules/.bin/tsx scripts/generate-forwarder-split-deployment.ts --check
