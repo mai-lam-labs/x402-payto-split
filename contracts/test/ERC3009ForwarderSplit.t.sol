@@ -297,8 +297,9 @@ contract ERC3009ForwarderSplitTest {
 
     uint256 private constant _PAYER_KEY = 0xA11CE;
     uint256 private constant _WALLET_OWNER_KEY = 0xB0B;
-    uint256 private constant _MERCHANT_VALUE = 1_000_000;
-    uint256 private constant _FEE_VALUE = 25_000;
+    uint256 private constant _MERCHANT_AMOUNT = 1_000_000;
+    uint256 private constant _FEE_AMOUNT = 25_000;
+    uint256 private constant _AMOUNT = _MERCHANT_AMOUNT + _FEE_AMOUNT;
     uint256 private constant _VALID_AFTER = 900;
     uint256 private constant _VALID_BEFORE = 2_000;
     bytes32 private constant _SALT = keccak256("intent-1");
@@ -312,16 +313,16 @@ contract ERC3009ForwarderSplitTest {
     MockERC3009Token private token;
     address private payer;
     address private merchant;
-    address private feeReceiver;
+    address private feeRecipient;
 
     event Settled(
-        address indexed token,
-        address indexed merchant,
-        address indexed feeReceiver,
+        address indexed asset,
+        address indexed payTo,
+        address indexed feeRecipient,
         address from,
         bytes32 nonce,
-        uint256 merchantValue,
-        uint256 feeValue
+        uint256 amount,
+        uint256 feeAmount
     );
 
     function setUp() public {
@@ -331,7 +332,7 @@ contract ERC3009ForwarderSplitTest {
         token = new MockERC3009Token();
         payer = vm.addr(_PAYER_KEY);
         merchant = address(0xBEEF);
-        feeReceiver = address(0xFEE);
+        feeRecipient = address(0xFEE);
         token.mint(payer, 10_000_000);
     }
 
@@ -343,9 +344,9 @@ contract ERC3009ForwarderSplitTest {
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -355,8 +356,8 @@ contract ERC3009ForwarderSplitTest {
             s
         );
 
-        _assertEq(token.balanceOf(merchant), _MERCHANT_VALUE, "merchant balance");
-        _assertEq(token.balanceOf(feeReceiver), _FEE_VALUE, "fee balance");
+        _assertEq(token.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant balance");
+        _assertEq(token.balanceOf(feeRecipient), _FEE_AMOUNT, "fee balance");
         _assertEq(token.balanceOf(address(forwarder)), 0, "forwarder balance");
         _assertTrue(token.authorizationState(payer, nonce), "authorization not consumed");
     }
@@ -372,9 +373,9 @@ contract ERC3009ForwarderSplitTest {
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -384,8 +385,8 @@ contract ERC3009ForwarderSplitTest {
             s
         );
 
-        _assertEq(token.balanceOf(merchant), _MERCHANT_VALUE, "merchant balance");
-        _assertEq(token.balanceOf(feeReceiver), _FEE_VALUE, "fee balance");
+        _assertEq(token.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant balance");
+        _assertEq(token.balanceOf(feeRecipient), _FEE_AMOUNT, "fee balance");
         _assertEq(token.balanceOf(address(forwarder)), 1, "forwarder balance");
     }
 
@@ -416,8 +417,8 @@ contract ERC3009ForwarderSplitTest {
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
+                _MERCHANT_AMOUNT,
+                feeRecipient,
                 0,
                 _VALID_AFTER,
                 _VALID_BEFORE,
@@ -425,19 +426,19 @@ contract ERC3009ForwarderSplitTest {
             )
         );
         bytes32 digest = token.authorizationDigest(
-            payer, address(forwarder), _MERCHANT_VALUE, _VALID_AFTER, _VALID_BEFORE, nonce
+            payer, address(forwarder), _MERCHANT_AMOUNT, _VALID_AFTER, _VALID_BEFORE, nonce
         );
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(_PAYER_KEY, digest);
 
         vm.expectEmit(true, true, true, true, address(forwarder));
-        emit Settled(address(token), merchant, feeReceiver, payer, nonce, _MERCHANT_VALUE, 0);
+        emit Settled(address(token), merchant, feeRecipient, payer, nonce, _MERCHANT_AMOUNT, 0);
         forwarder.settle(
             IERC3009ForwarderSplit.Split(
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
+                _MERCHANT_AMOUNT,
+                feeRecipient,
                 0,
                 _VALID_AFTER,
                 _VALID_BEFORE,
@@ -448,17 +449,17 @@ contract ERC3009ForwarderSplitTest {
             s
         );
 
-        _assertEq(token.balanceOf(merchant), _MERCHANT_VALUE, "merchant balance");
-        _assertEq(token.balanceOf(feeReceiver), 0, "fee balance");
+        _assertEq(token.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant balance");
+        _assertEq(token.balanceOf(feeRecipient), 0, "fee balance");
         _assertEq(token.balanceOf(address(forwarder)), 0, "forwarder balance");
-        _assertEq(token.balanceOf(payer), 10_000_000 - _MERCHANT_VALUE, "payer balance");
+        _assertEq(token.balanceOf(payer), 10_000_000 - _MERCHANT_AMOUNT, "payer balance");
         _assertTrue(token.authorizationState(payer, nonce), "authorization not consumed");
     }
 
     function testBytesSignatureSettlementForERC1271Wallet() public {
         address walletOwner = vm.addr(_WALLET_OWNER_KEY);
         Mock1271Wallet wallet = new Mock1271Wallet(walletOwner);
-        token.mint(address(wallet), _MERCHANT_VALUE + _FEE_VALUE);
+        token.mint(address(wallet), _AMOUNT);
 
         (uint8 v, bytes32 r, bytes32 s,) = _signFor(_WALLET_OWNER_KEY, address(wallet));
 
@@ -467,9 +468,9 @@ contract ERC3009ForwarderSplitTest {
                 address(token),
                 address(wallet),
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -477,8 +478,8 @@ contract ERC3009ForwarderSplitTest {
             abi.encodePacked(r, s, v)
         );
 
-        _assertEq(token.balanceOf(merchant), _MERCHANT_VALUE, "merchant balance");
-        _assertEq(token.balanceOf(feeReceiver), _FEE_VALUE, "fee balance");
+        _assertEq(token.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant balance");
+        _assertEq(token.balanceOf(feeRecipient), _FEE_AMOUNT, "fee balance");
         _assertEq(token.balanceOf(address(forwarder)), 0, "forwarder balance");
     }
 
@@ -487,15 +488,7 @@ contract ERC3009ForwarderSplitTest {
 
         vm.expectRevert(MockERC3009Token.CallerNotPayee.selector);
         token.receiveWithAuthorization(
-            payer,
-            address(forwarder),
-            _MERCHANT_VALUE + _FEE_VALUE,
-            _VALID_AFTER,
-            _VALID_BEFORE,
-            nonce,
-            v,
-            r,
-            s
+            payer, address(forwarder), _AMOUNT, _VALID_AFTER, _VALID_BEFORE, nonce, v, r, s
         );
 
         _assertEq(token.balanceOf(address(forwarder)), 0, "raw call moved funds");
@@ -528,7 +521,7 @@ contract ERC3009ForwarderSplitTest {
         // The refused settlement is still good once the first has returned.
         (bool settledLater,) = address(forwarder).call(innerCall);
         _assertTrue(settledLater, "the inner settlement could not be made afterwards");
-        _assertEq(token.balanceOf(merchant), 2 * _MERCHANT_VALUE, "merchant balance after both");
+        _assertEq(token.balanceOf(merchant), 2 * _MERCHANT_AMOUNT, "merchant balance after both");
     }
 
     /// @dev The same authorization presented again from inside a sound token, which has already
@@ -577,21 +570,21 @@ contract ERC3009ForwarderSplitTest {
         (bytes memory nextCall,) = _settleCall(keccak256("intent-3"));
         (bool settled,) = address(forwarder).call(nextCall);
         _assertTrue(settled, "a later settlement was blocked by the guard");
-        _assertEq(token.balanceOf(merchant), 2 * _MERCHANT_VALUE, "merchant balance");
+        _assertEq(token.balanceOf(merchant), 2 * _MERCHANT_AMOUNT, "merchant balance");
     }
 
     function testZeroIntentSaltSettles() public {
         (uint8 v, bytes32 r, bytes32 s, bytes32 nonce) =
-            _sign(_PAYER_KEY, payer, merchant, feeReceiver, _FEE_VALUE, bytes32(0));
+            _sign(_PAYER_KEY, payer, merchant, feeRecipient, _FEE_AMOUNT, bytes32(0));
 
         forwarder.settle(
             IERC3009ForwarderSplit.Split(
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 bytes32(0)
@@ -601,25 +594,25 @@ contract ERC3009ForwarderSplitTest {
             s
         );
 
-        _assertEq(token.balanceOf(merchant), _MERCHANT_VALUE, "merchant balance");
-        _assertEq(token.balanceOf(feeReceiver), _FEE_VALUE, "fee balance");
+        _assertEq(token.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant balance");
+        _assertEq(token.balanceOf(feeRecipient), _FEE_AMOUNT, "fee balance");
         _assertTrue(token.authorizationState(payer, nonce), "authorization not consumed");
     }
 
-    function testMerchantMayAlsoBeTheFeeReceiver() public {
+    function testMerchantMayAlsoBeTheFeeRecipient() public {
         (uint8 v, bytes32 r, bytes32 s, bytes32 nonce) =
-            _sign(_PAYER_KEY, payer, merchant, merchant, _FEE_VALUE, _SALT);
+            _sign(_PAYER_KEY, payer, merchant, merchant, _FEE_AMOUNT, _SALT);
 
         vm.expectEmit(true, true, true, true, address(forwarder));
-        emit Settled(address(token), merchant, merchant, payer, nonce, _MERCHANT_VALUE, _FEE_VALUE);
+        emit Settled(address(token), merchant, merchant, payer, nonce, _AMOUNT, _FEE_AMOUNT);
         forwarder.settle(
             IERC3009ForwarderSplit.Split(
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
+                _AMOUNT,
                 merchant,
-                _FEE_VALUE,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -629,28 +622,28 @@ contract ERC3009ForwarderSplitTest {
             s
         );
 
-        _assertEq(token.balanceOf(merchant), _MERCHANT_VALUE + _FEE_VALUE, "merchant balance");
+        _assertEq(token.balanceOf(merchant), _AMOUNT, "merchant balance");
         _assertEq(token.balanceOf(address(forwarder)), 0, "forwarder balance");
     }
 
     /// @dev The payer commits to the zero address. The fee then goes to whoever calls `settle`,
     ///      and `Settled` names the address that was paid.
-    function testZeroFeeReceiverPaysTheCaller() public {
+    function testZeroFeeRecipientPaysTheCaller() public {
         address submitter = address(0x5B17);
         (uint8 v, bytes32 r, bytes32 s, bytes32 nonce) =
-            _sign(_PAYER_KEY, payer, merchant, address(0), _FEE_VALUE, _SALT);
+            _sign(_PAYER_KEY, payer, merchant, address(0), _FEE_AMOUNT, _SALT);
 
         vm.expectEmit(true, true, true, true, address(forwarder));
-        emit Settled(address(token), merchant, submitter, payer, nonce, _MERCHANT_VALUE, _FEE_VALUE);
+        emit Settled(address(token), merchant, submitter, payer, nonce, _AMOUNT, _FEE_AMOUNT);
         vm.prank(submitter);
         forwarder.settle(
             IERC3009ForwarderSplit.Split(
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
+                _AMOUNT,
                 address(0),
-                _FEE_VALUE,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -660,19 +653,19 @@ contract ERC3009ForwarderSplitTest {
             s
         );
 
-        _assertEq(token.balanceOf(merchant), _MERCHANT_VALUE, "merchant balance");
-        _assertEq(token.balanceOf(submitter), _FEE_VALUE, "submitter balance");
+        _assertEq(token.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant balance");
+        _assertEq(token.balanceOf(submitter), _FEE_AMOUNT, "submitter balance");
         _assertEq(token.balanceOf(address(0)), 0, "zero address balance");
         _assertEq(token.balanceOf(address(forwarder)), 0, "forwarder balance");
         _assertTrue(token.authorizationState(payer, nonce), "authorization not consumed");
     }
 
     /// @dev One signature with a zero fee receiver can be settled by any caller, and only once.
-    function testZeroFeeReceiverSignatureWorksForAnyCallerOnce() public {
+    function testZeroFeeRecipientSignatureWorksForAnyCallerOnce() public {
         address first = address(0x1111);
         address second = address(0x2222);
         (uint8 v, bytes32 r, bytes32 s,) =
-            _sign(_PAYER_KEY, payer, merchant, address(0), _FEE_VALUE, _SALT);
+            _sign(_PAYER_KEY, payer, merchant, address(0), _FEE_AMOUNT, _SALT);
 
         vm.prank(first);
         forwarder.settle(
@@ -680,9 +673,9 @@ contract ERC3009ForwarderSplitTest {
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
+                _AMOUNT,
                 address(0),
-                _FEE_VALUE,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -691,7 +684,7 @@ contract ERC3009ForwarderSplitTest {
             r,
             s
         );
-        _assertEq(token.balanceOf(first), _FEE_VALUE, "first caller balance");
+        _assertEq(token.balanceOf(first), _FEE_AMOUNT, "first caller balance");
 
         vm.expectRevert(MockERC3009Token.AuthorizationUsed.selector);
         vm.prank(second);
@@ -700,9 +693,9 @@ contract ERC3009ForwarderSplitTest {
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
+                _AMOUNT,
                 address(0),
-                _FEE_VALUE,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -718,7 +711,7 @@ contract ERC3009ForwarderSplitTest {
     function testFeeTransferFailureToTheCallerRollsBack() public {
         address submitter = address(0x5B17);
         (uint8 v, bytes32 r, bytes32 s, bytes32 nonce) =
-            _sign(_PAYER_KEY, payer, merchant, address(0), _FEE_VALUE, _SALT);
+            _sign(_PAYER_KEY, payer, merchant, address(0), _FEE_AMOUNT, _SALT);
         token.setFailRecipient(submitter, true);
 
         vm.expectRevert(
@@ -726,7 +719,7 @@ contract ERC3009ForwarderSplitTest {
                 ERC3009ForwarderSplit.SafeTransferFailed.selector,
                 address(token),
                 submitter,
-                _FEE_VALUE
+                _FEE_AMOUNT
             )
         );
         vm.prank(submitter);
@@ -735,9 +728,9 @@ contract ERC3009ForwarderSplitTest {
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
+                _AMOUNT,
                 address(0),
-                _FEE_VALUE,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -759,9 +752,9 @@ contract ERC3009ForwarderSplitTest {
                 address(token),
                 payer,
                 address(0xCAFE),
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -783,15 +776,15 @@ contract ERC3009ForwarderSplitTest {
                     address(otherToken),
                     payer,
                     merchant,
-                    _MERCHANT_VALUE,
-                    feeReceiver,
-                    _FEE_VALUE,
+                    _AMOUNT,
+                    feeRecipient,
+                    _FEE_AMOUNT,
                     _VALID_AFTER,
                     _VALID_BEFORE,
                     _SALT
                 )
             ),
-            "token"
+            "asset"
         );
         _assertNotEq(
             baseline,
@@ -800,9 +793,9 @@ contract ERC3009ForwarderSplitTest {
                     address(token),
                     address(0xA11CE),
                     merchant,
-                    _MERCHANT_VALUE,
-                    feeReceiver,
-                    _FEE_VALUE,
+                    _AMOUNT,
+                    feeRecipient,
+                    _FEE_AMOUNT,
                     _VALID_AFTER,
                     _VALID_BEFORE,
                     _SALT
@@ -817,15 +810,15 @@ contract ERC3009ForwarderSplitTest {
                     address(token),
                     payer,
                     address(0xCAFE),
-                    _MERCHANT_VALUE,
-                    feeReceiver,
-                    _FEE_VALUE,
+                    _AMOUNT,
+                    feeRecipient,
+                    _FEE_AMOUNT,
                     _VALID_AFTER,
                     _VALID_BEFORE,
                     _SALT
                 )
             ),
-            "merchant"
+            "pay to"
         );
         _assertNotEq(
             baseline,
@@ -834,15 +827,15 @@ contract ERC3009ForwarderSplitTest {
                     address(token),
                     payer,
                     merchant,
-                    _MERCHANT_VALUE + 1,
-                    feeReceiver,
-                    _FEE_VALUE,
+                    _AMOUNT + 1,
+                    feeRecipient,
+                    _FEE_AMOUNT,
                     _VALID_AFTER,
                     _VALID_BEFORE,
                     _SALT
                 )
             ),
-            "merchant value"
+            "amount"
         );
         _assertNotEq(
             baseline,
@@ -851,15 +844,15 @@ contract ERC3009ForwarderSplitTest {
                     address(token),
                     payer,
                     merchant,
-                    _MERCHANT_VALUE,
+                    _AMOUNT,
                     address(0xFADE),
-                    _FEE_VALUE,
+                    _FEE_AMOUNT,
                     _VALID_AFTER,
                     _VALID_BEFORE,
                     _SALT
                 )
             ),
-            "fee receiver"
+            "fee recipient"
         );
         _assertNotEq(
             baseline,
@@ -868,15 +861,15 @@ contract ERC3009ForwarderSplitTest {
                     address(token),
                     payer,
                     merchant,
-                    _MERCHANT_VALUE,
-                    feeReceiver,
-                    _FEE_VALUE + 1,
+                    _AMOUNT,
+                    feeRecipient,
+                    _FEE_AMOUNT + 1,
                     _VALID_AFTER,
                     _VALID_BEFORE,
                     _SALT
                 )
             ),
-            "fee value"
+            "fee amount"
         );
         _assertNotEq(
             baseline,
@@ -885,9 +878,9 @@ contract ERC3009ForwarderSplitTest {
                     address(token),
                     payer,
                     merchant,
-                    _MERCHANT_VALUE,
-                    feeReceiver,
-                    _FEE_VALUE,
+                    _AMOUNT,
+                    feeRecipient,
+                    _FEE_AMOUNT,
                     _VALID_AFTER + 1,
                     _VALID_BEFORE,
                     _SALT
@@ -902,9 +895,9 @@ contract ERC3009ForwarderSplitTest {
                     address(token),
                     payer,
                     merchant,
-                    _MERCHANT_VALUE,
-                    feeReceiver,
-                    _FEE_VALUE,
+                    _AMOUNT,
+                    feeRecipient,
+                    _FEE_AMOUNT,
                     _VALID_AFTER,
                     _VALID_BEFORE + 1,
                     _SALT
@@ -919,9 +912,9 @@ contract ERC3009ForwarderSplitTest {
                     address(token),
                     payer,
                     merchant,
-                    _MERCHANT_VALUE,
-                    feeReceiver,
-                    _FEE_VALUE,
+                    _AMOUNT,
+                    feeRecipient,
+                    _FEE_AMOUNT,
                     _VALID_AFTER,
                     _VALID_BEFORE,
                     bytes32(uint256(_SALT) + 1)
@@ -959,7 +952,7 @@ contract ERC3009ForwarderSplitTest {
                 ERC3009ForwarderSplit.SafeTransferFailed.selector,
                 address(token),
                 merchant,
-                _MERCHANT_VALUE
+                _MERCHANT_AMOUNT
             )
         );
         _settleDefault(v, r, s);
@@ -969,14 +962,14 @@ contract ERC3009ForwarderSplitTest {
 
     function testFeeTransferFailureRollsBackAuthorizationAndMerchantTransfer() public {
         (uint8 v, bytes32 r, bytes32 s, bytes32 nonce) = _signDefault();
-        token.setFailRecipient(feeReceiver, true);
+        token.setFailRecipient(feeRecipient, true);
 
         vm.expectRevert(
             abi.encodeWithSelector(
                 ERC3009ForwarderSplit.SafeTransferFailed.selector,
                 address(token),
-                feeReceiver,
-                _FEE_VALUE
+                feeRecipient,
+                _FEE_AMOUNT
             )
         );
         _settleDefault(v, r, s);
@@ -988,9 +981,7 @@ contract ERC3009ForwarderSplitTest {
         (uint8 v, bytes32 r, bytes32 s, bytes32 nonce) = _signDefault();
 
         vm.expectEmit(true, true, true, true, address(forwarder));
-        emit Settled(
-            address(token), merchant, feeReceiver, payer, nonce, _MERCHANT_VALUE, _FEE_VALUE
-        );
+        emit Settled(address(token), merchant, feeRecipient, payer, nonce, _AMOUNT, _FEE_AMOUNT);
         _settleDefault(v, r, s);
     }
 
@@ -1078,7 +1069,7 @@ contract ERC3009ForwarderSplitTest {
     ///      tokens are not supported, and this is how they fail.
     function testTokenThatDeliversLessThanAskedRevertsWhenTheForwarderHoldsNone() public {
         ReturnDataToken short = new ReturnDataToken();
-        short.mint(payer, _MERCHANT_VALUE + _FEE_VALUE);
+        short.mint(payer, _AMOUNT);
         short.setTransferResponse(abi.encode(true), false);
         short.setShortfall(1);
 
@@ -1087,28 +1078,25 @@ contract ERC3009ForwarderSplitTest {
             abi.encodeWithSelector(
                 ERC3009ForwarderSplit.SafeTransferFailed.selector,
                 address(short),
-                feeReceiver,
-                _FEE_VALUE
+                feeRecipient,
+                _FEE_AMOUNT
             )
         );
         forwarder.settle(_returnDataSplit(short), 27, bytes32(0), bytes32(0));
 
-        // With no fee, the merchant's own amount is one unit more than what arrived.
+        // With no fee, the merchant is owed the whole amount, one unit more than what arrived.
         IERC3009ForwarderSplit.Split memory noFee = _returnDataSplit(short);
-        noFee.feeValue = 0;
+        noFee.feeAmount = 0;
         vm.expectRevert(
             abi.encodeWithSelector(
-                ERC3009ForwarderSplit.SafeTransferFailed.selector,
-                address(short),
-                merchant,
-                _MERCHANT_VALUE
+                ERC3009ForwarderSplit.SafeTransferFailed.selector, address(short), merchant, _AMOUNT
             )
         );
         forwarder.settle(noFee, 27, bytes32(0), bytes32(0));
 
-        _assertEq(short.balanceOf(payer), _MERCHANT_VALUE + _FEE_VALUE, "payer balance changed");
+        _assertEq(short.balanceOf(payer), _AMOUNT, "payer balance changed");
         _assertEq(short.balanceOf(merchant), 0, "merchant balance changed");
-        _assertEq(short.balanceOf(feeReceiver), 0, "fee balance changed");
+        _assertEq(short.balanceOf(feeRecipient), 0, "fee balance changed");
         _assertEq(short.balanceOf(address(forwarder)), 0, "forwarder retained funds");
     }
 
@@ -1121,9 +1109,9 @@ contract ERC3009ForwarderSplitTest {
             address(answering),
             payer,
             merchant,
-            _MERCHANT_VALUE,
-            feeReceiver,
-            _FEE_VALUE,
+            _AMOUNT,
+            feeRecipient,
+            _FEE_AMOUNT,
             _VALID_AFTER,
             _VALID_BEFORE,
             _SALT
@@ -1132,20 +1120,20 @@ contract ERC3009ForwarderSplitTest {
 
     function _assertTransferResponseAccepted(bytes memory response) private {
         ReturnDataToken answering = new ReturnDataToken();
-        answering.mint(payer, _MERCHANT_VALUE + _FEE_VALUE);
+        answering.mint(payer, _AMOUNT);
         answering.setTransferResponse(response, false);
 
         forwarder.settle(_returnDataSplit(answering), 27, bytes32(0), bytes32(0));
 
-        _assertEq(answering.balanceOf(merchant), _MERCHANT_VALUE, "merchant balance");
-        _assertEq(answering.balanceOf(feeReceiver), _FEE_VALUE, "fee balance");
+        _assertEq(answering.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant balance");
+        _assertEq(answering.balanceOf(feeRecipient), _FEE_AMOUNT, "fee balance");
         _assertEq(answering.balanceOf(address(forwarder)), 0, "forwarder balance");
         _assertEq(answering.balanceOf(payer), 0, "payer balance");
     }
 
     function _assertTransferResponseRefused(bytes memory response, bool reverts) private {
         ReturnDataToken answering = new ReturnDataToken();
-        answering.mint(payer, _MERCHANT_VALUE + _FEE_VALUE);
+        answering.mint(payer, _AMOUNT);
         answering.setTransferResponse(response, reverts);
 
         // The first transfer, to the merchant, is the one that is refused.
@@ -1154,41 +1142,101 @@ contract ERC3009ForwarderSplitTest {
                 ERC3009ForwarderSplit.SafeTransferFailed.selector,
                 address(answering),
                 merchant,
-                _MERCHANT_VALUE
+                _MERCHANT_AMOUNT
             )
         );
         forwarder.settle(_returnDataSplit(answering), 27, bytes32(0), bytes32(0));
 
-        _assertEq(answering.balanceOf(payer), _MERCHANT_VALUE + _FEE_VALUE, "payer balance changed");
+        _assertEq(answering.balanceOf(payer), _AMOUNT, "payer balance changed");
         _assertEq(answering.balanceOf(merchant), 0, "merchant balance changed");
-        _assertEq(answering.balanceOf(feeReceiver), 0, "fee balance changed");
+        _assertEq(answering.balanceOf(feeRecipient), 0, "fee balance changed");
         _assertEq(answering.balanceOf(address(forwarder)), 0, "forwarder retained funds");
     }
 
     function testInputGuards() public {
-        vm.expectRevert(ERC3009ForwarderSplit.ZeroToken.selector);
-        _callWith(address(0), payer, merchant, 1, feeReceiver, 1, _SALT);
+        vm.expectRevert(ERC3009ForwarderSplit.ZeroAsset.selector);
+        _callWith(address(0), payer, merchant, 2, feeRecipient, 1, _SALT);
 
         vm.expectRevert(ERC3009ForwarderSplit.ZeroPayer.selector);
-        _callWith(address(token), address(0), merchant, 1, feeReceiver, 1, _SALT);
+        _callWith(address(token), address(0), merchant, 2, feeRecipient, 1, _SALT);
 
-        vm.expectRevert(ERC3009ForwarderSplit.ZeroMerchant.selector);
-        _callWith(address(token), payer, address(0), 1, feeReceiver, 1, _SALT);
+        vm.expectRevert(ERC3009ForwarderSplit.ZeroPayTo.selector);
+        _callWith(address(token), payer, address(0), 2, feeRecipient, 1, _SALT);
 
-        vm.expectRevert(ERC3009ForwarderSplit.ZeroMerchantValue.selector);
-        _callWith(address(token), payer, merchant, 0, feeReceiver, 1, _SALT);
+        // The merchant's share, `amount - feeAmount`, must not be zero or negative.
+        vm.expectRevert(ERC3009ForwarderSplit.FeeNotBelowAmount.selector);
+        _callWith(address(token), payer, merchant, 0, feeRecipient, 0, _SALT);
 
-        vm.expectRevert(ERC3009ForwarderSplit.ForwarderAsToken.selector);
-        _callWith(address(forwarder), payer, merchant, 1, feeReceiver, 1, _SALT);
+        vm.expectRevert(ERC3009ForwarderSplit.FeeNotBelowAmount.selector);
+        _callWith(address(token), payer, merchant, 1, feeRecipient, 1, _SALT);
+
+        vm.expectRevert(ERC3009ForwarderSplit.FeeNotBelowAmount.selector);
+        _callWith(address(token), payer, merchant, 1, feeRecipient, 2, _SALT);
+
+        vm.expectRevert(ERC3009ForwarderSplit.FeeNotBelowAmount.selector);
+        _callWith(address(token), payer, merchant, 0, feeRecipient, type(uint256).max, _SALT);
+
+        vm.expectRevert(ERC3009ForwarderSplit.ForwarderAsAsset.selector);
+        _callWith(address(forwarder), payer, merchant, 2, feeRecipient, 1, _SALT);
 
         vm.expectRevert(ERC3009ForwarderSplit.ForwarderAsRecipient.selector);
-        _callWith(address(token), payer, address(forwarder), 1, feeReceiver, 1, _SALT);
+        _callWith(address(token), payer, address(forwarder), 2, feeRecipient, 1, _SALT);
 
         vm.expectRevert(ERC3009ForwarderSplit.ForwarderAsRecipient.selector);
-        _callWith(address(token), payer, merchant, 1, address(forwarder), 1, _SALT);
+        _callWith(address(token), payer, merchant, 2, address(forwarder), 1, _SALT);
 
-        vm.expectRevert(ERC3009ForwarderSplit.TokenHasNoCode.selector);
-        _callWith(address(0xDEAD), payer, merchant, 1, feeReceiver, 1, _SALT);
+        vm.expectRevert(ERC3009ForwarderSplit.AssetHasNoCode.selector);
+        _callWith(address(0xDEAD), payer, merchant, 2, feeRecipient, 1, _SALT);
+    }
+
+    /// @dev The nonce is the EIP-712 hash of the `Split`, computed here independently from the
+    ///      type strings, under the domain `ERC3009ForwarderSplit`, version `1`, the chain and the
+    ///      forwarder.
+    function testNonceIsTheEip712HashOfTheSplit() public view {
+        IERC3009ForwarderSplit.Split memory split = IERC3009ForwarderSplit.Split(
+            address(token),
+            payer,
+            merchant,
+            _AMOUNT,
+            feeRecipient,
+            _FEE_AMOUNT,
+            _VALID_AFTER,
+            _VALID_BEFORE,
+            _SALT
+        );
+        bytes32 domainSeparator = keccak256(
+            abi.encode(
+                keccak256(
+                    "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
+                ),
+                keccak256("ERC3009ForwarderSplit"),
+                keccak256("1"),
+                block.chainid,
+                address(forwarder)
+            )
+        );
+        bytes32 structHash = keccak256(
+            abi.encode(
+                keccak256(
+                    "Split(address asset,address from,address payTo,uint256 amount,address feeRecipient,uint256 feeAmount,uint256 validAfter,uint256 validBefore,bytes32 intentSalt)"
+                ),
+                split.asset,
+                split.from,
+                split.payTo,
+                split.amount,
+                split.feeRecipient,
+                split.feeAmount,
+                split.validAfter,
+                split.validBefore,
+                split.intentSalt
+            )
+        );
+
+        _assertEq(
+            forwarder.computeNonce(split),
+            keccak256(abi.encodePacked("\x19\x01", domainSeparator, structHash)),
+            "nonce"
+        );
     }
 
     function _signDefault() private returns (uint8, bytes32, bytes32, bytes32) {
@@ -1199,32 +1247,34 @@ contract ERC3009ForwarderSplitTest {
         private
         returns (uint8 v, bytes32 r, bytes32 s, bytes32 nonce)
     {
-        return _sign(signingKey, from, merchant, feeReceiver, _FEE_VALUE, _SALT);
+        return _sign(signingKey, from, merchant, feeRecipient, _FEE_AMOUNT, _SALT);
     }
 
     function _sign(
         uint256 signingKey,
         address from,
-        address merchantAddress,
-        address feeReceiverAddress,
-        uint256 feeValue,
+        address payTo,
+        address feeRecipientAddress,
+        uint256 feeAmount,
         bytes32 intentSalt
     ) private returns (uint8 v, bytes32 r, bytes32 s, bytes32 nonce) {
+        // The merchant is always owed `_MERCHANT_AMOUNT`; the total follows from the fee.
+        uint256 amount = _MERCHANT_AMOUNT + feeAmount;
         nonce = forwarder.computeNonce(
             IERC3009ForwarderSplit.Split(
                 address(token),
                 from,
-                merchantAddress,
-                _MERCHANT_VALUE,
-                feeReceiverAddress,
-                feeValue,
+                payTo,
+                amount,
+                feeRecipientAddress,
+                feeAmount,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 intentSalt
             )
         );
         bytes32 digest = token.authorizationDigest(
-            from, address(forwarder), _MERCHANT_VALUE + feeValue, _VALID_AFTER, _VALID_BEFORE, nonce
+            from, address(forwarder), amount, _VALID_AFTER, _VALID_BEFORE, nonce
         );
         (v, r, s) = vm.sign(signingKey, digest);
     }
@@ -1237,16 +1287,16 @@ contract ERC3009ForwarderSplitTest {
         uint8 v;
         bytes32 r;
         bytes32 s;
-        (v, r, s, nonce) = _sign(_PAYER_KEY, payer, merchant, feeReceiver, _FEE_VALUE, intentSalt);
+        (v, r, s, nonce) = _sign(_PAYER_KEY, payer, merchant, feeRecipient, _FEE_AMOUNT, intentSalt);
         callData = abi.encodeWithSelector(
             _SETTLE_VRS_SELECTOR,
             IERC3009ForwarderSplit.Split(
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 intentSalt
@@ -1263,9 +1313,9 @@ contract ERC3009ForwarderSplitTest {
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -1277,22 +1327,22 @@ contract ERC3009ForwarderSplitTest {
     }
 
     function _callWith(
-        address tokenAddress,
+        address asset,
         address from,
-        address merchantAddress,
-        uint256 merchantValue,
-        address feeReceiverAddress,
-        uint256 feeValue,
+        address payTo,
+        uint256 amount,
+        address feeRecipientAddress,
+        uint256 feeAmount,
         bytes32 intentSalt
     ) private {
         forwarder.settle(
             IERC3009ForwarderSplit.Split(
-                tokenAddress,
+                asset,
                 from,
-                merchantAddress,
-                merchantValue,
-                feeReceiverAddress,
-                feeValue,
+                payTo,
+                amount,
+                feeRecipientAddress,
+                feeAmount,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 intentSalt
@@ -1309,9 +1359,9 @@ contract ERC3009ForwarderSplitTest {
                 address(token),
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 _SALT
@@ -1329,18 +1379,16 @@ contract ERC3009ForwarderSplitTest {
     }
 
     function _assertSettledOnce() private view {
-        _assertEq(token.balanceOf(merchant), _MERCHANT_VALUE, "merchant balance");
-        _assertEq(token.balanceOf(feeReceiver), _FEE_VALUE, "fee balance");
+        _assertEq(token.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant balance");
+        _assertEq(token.balanceOf(feeRecipient), _FEE_AMOUNT, "fee balance");
         _assertEq(token.balanceOf(address(forwarder)), 0, "forwarder balance");
-        _assertEq(
-            token.balanceOf(payer), 10_000_000 - (_MERCHANT_VALUE + _FEE_VALUE), "payer balance"
-        );
+        _assertEq(token.balanceOf(payer), 10_000_000 - _AMOUNT, "payer balance");
     }
 
     function _assertRollback(bytes32 nonce) private view {
         _assertEq(token.balanceOf(payer), 10_000_000, "payer balance changed");
         _assertEq(token.balanceOf(merchant), 0, "merchant balance changed");
-        _assertEq(token.balanceOf(feeReceiver), 0, "fee balance changed");
+        _assertEq(token.balanceOf(feeRecipient), 0, "fee balance changed");
         _assertEq(token.balanceOf(address(forwarder)), 0, "forwarder retained funds");
         _assertTrue(!token.authorizationState(payer, nonce), "authorization consumed");
     }

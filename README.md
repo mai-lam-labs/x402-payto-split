@@ -2,17 +2,18 @@
 
 A proposed x402 payment scheme and its reference implementation. `split` divides one payment
 between a merchant and one fee recipient in a single transaction: the payer signs one ERC-3009
-`ReceiveWithAuthorization` whose nonce commits to the split, and it is settled through a forwarder
-contract. The reference forwarder lets anyone settle it.
+`ReceiveWithAuthorization` whose nonce is the EIP-712 hash of the split, and it is settled through
+a forwarder contract. The reference forwarder lets anyone settle it.
 
 It is a response to [x402 PR #2886](https://github.com/x402-foundation/x402/pull/2886), which
 proposes the same mechanism as a method of the `exact` scheme. The mechanism is kept. Two things
 change:
 
 - **One forwarder for everyone.** PR #2886 deploys a forwarder per token and fee receiver. Here
-  one constructor-free contract takes the token and the fee receiver as arguments covered by the
-  payer's commitment. The reference implementation has the same address on every compatible chain
-  that carries the deterministic deployment proxy, and anyone can deploy it there.
+  one constructor-free contract takes the token and the fee recipient as fields of its argument,
+  covered by the payer's commitment. The reference implementation has the same address on every
+  compatible chain that carries the deterministic deployment proxy, and anyone can deploy it
+  there.
 - **A scheme of its own.** Existing x402 clients treat an `exact` requirement they do not fully
   recognise as a plain transfer to `payTo`. Under PR #2886 that is a transfer of the whole payment
   to the forwarder, which cannot release it. `make repro-stranding` shows this with the unmodified
@@ -51,84 +52,65 @@ change:
 ## Status
 
 Everything above is implemented and passes `make check`. Nothing is audited, the forwarder
-address is provisional, and the specification is a draft, prepared for an upstream pull request
-from the fork's branch `specs/split-scheme`. A facilitator publishes a suggested fee schedule in
-`/supported`, and the reference resource server prices from it. A quote for one particular payment
-is outside the scheme. [`TODO.md`](TODO.md) lists the remaining work, including what the reference
-implementation does not yet do.
+address is provisional, and the specification is a draft, proposed upstream in
+[x402 PR #4532](https://github.com/x402-foundation/x402/pull/4532). Release
+[v0.1.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.1.0) is a pre-release
+of the forwarder's deployment files, with attested build provenance. It predates the EIP-712
+commitment of [issue #1](https://github.com/mai-lam-labs/x402-payto-split/issues/1), so its
+address and vectors are superseded until the next release. A facilitator publishes a suggested
+fee schedule in `/supported`, and the reference resource server prices from it. A quote for one
+particular payment is outside the scheme. [`TODO.md`](TODO.md) lists the remaining work,
+including what the reference implementation does not yet do.
 
 ## Development environment
 
-The host requires only `make` and Docker. Node, pnpm, Anvil, Forge and solc run in one pinned
-container image, and the Makefile is the interface to all of it. Ordinary targets never download
-anything: they use `--pull=never` and `--network none`. `make bootstrap` is the only step that
-uses the network. Dependencies and tools are kept under `.cache/` and build products under
-`dist/`, both gitignored. [`DESIGN.md`](DESIGN.md) has the rules in full.
-
-`make bootstrap-plan` is read-only and shows the exact pins and what is already cached.
-`make toolchain-status` checks presence without network access, and `make verify-tools` verifies
-cached standalone binaries inside the pinned runner container.
-
-`make verify-vendor` independently decodes and checks the byte count and SHA-256 of every
-vendored on-chain runtime under `vendor/onchain/`. The USDC fixtures record their source chain,
-block and real deployment addresses in a checked-in manifest.
-
-`make deployment` compiles the contract and regenerates the provisional deployment manifest,
-exact initcode and exact deployment calldata. It uses Arachnid's deterministic deployment proxy at
-`0x4e59b44847b379578588920cA78FbF26c0B4956C` and a zero salt. The resulting forwarder address and
-code hashes are recorded in
-[`deployments/erc3009-forwarder-split.json`](deployments/erc3009-forwarder-split.json). The address
-is provisional and changes whenever the contract does. Compiler metadata is omitted so comments
-and source metadata cannot silently change the address.
-`make deployment-check` rebuilds and checks all three checked-in files byte-for-byte, and fails if
-the address or runtime hash pinned in the SDK differs from the build.
-
-`make vectors` regenerates the vectors from `split` payment requirements: commitment inputs,
-nonce, ERC-712 digest and signature, settlement calldata and the complete payload for each valid
-vector, and the invalid cases as single changes to a valid one.
-`make vectors-check`, the SDK's Vitest suite and Forge all consume the same checked-in files.
-
-`make e2e` starts Anvil inside the runner container, installs the vendored USDC runtime at its
-mainnet addresses, deploys the forwarder through Arachnid's factory, and runs the reference
-client, resource server and facilitator against it. `make check` includes it.
-`make repro-stranding` runs the unmodified upstream SDK against a requirement shaped as PR #2886
-revision 3 specifies; it uses host `git` to read the upstream versions of the SDK files this
-checkout has changed.
+The host needs only `make` and Docker. Node, pnpm, Anvil, Forge and solc run in one pinned
+container image, driven by the Makefile. `make bootstrap` is the only target that uses the
+network; every other runs with `--pull=never` and `--network none`. Tools and dependencies live
+in `.cache/` and build output in `dist/`, both gitignored. [`DESIGN.md`](DESIGN.md) has the rules
+in full.
 
 ### From a clean checkout
 
 ```sh
 git clone --recurse-submodules <this repository>
-make bootstrap-plan   # read-only: what is pinned and what is missing
 make bootstrap        # the only step that uses the network
 make check            # offline
 make repro-stranding  # offline
 ```
 
-`make bootstrap` pulls the pinned runner image if it is absent, downloads the pinned Foundry
-v1.10.1 archive, the official Solidity 0.8.39 static compiler and the pnpm 11.1.1 release, each
-checked by byte count and SHA-256, installs the x402 EVM package's dependencies from the fork's
-lockfile, builds the x402 core package, and fetches the upstream x402 commit the reproduction
-compares against. Anything already in `.cache/` is not fetched again. Every other target runs
-with `--network none`. [`.github/workflows/check.yml`](.github/workflows/check.yml) runs the same
-four commands.
+CI runs the same commands ([`.github/workflows/check.yml`](.github/workflows/check.yml)).
+`make bootstrap` fetches the runner image, Foundry v1.10.1, Solidity 0.8.39 and pnpm 11.1.1, each
+checked by size and SHA-256, installs the x402 dependencies from the fork's lockfile, builds the
+x402 core package, and fetches the upstream commit the reproduction compares against. Anything
+already in `.cache/` is reused.
 
-`make clean` removes `dist/` and leaves `.cache/` in place.
+### Makefile Targets
+
+`make check` runs the tool and vendor checksums, the formatting, deployment and vector checks, the
+Forge suites, the SDK's type-check, lint, build and unit tests, and `make e2e`.
+
+| Target | What it does |
+|---|---|
+| `make deployment` | Regenerates the deployment manifest, initcode and calldata for Arachnid's deterministic deployment proxy (`0x4e59b44847b379578588920cA78FbF26c0B4956C`) with a zero salt. `make deployment-check` verifies them byte for byte, and the address and runtime hash the SDK pins. |
+| `make vectors` | Regenerates the vectors. `make vectors-check` verifies them; the SDK and Forge tests read the same files. |
+| `make e2e` | Runs the reference client, resource server and facilitator on Anvil, with the vendored USDC runtime at its mainnet addresses and the forwarder deployed through the proxy. |
+| `make gas` | Measures settlement gas on the same local chain under each hardfork in `GAS_HARDFORKS`, and prints the tables for [`DESIGN.md`](DESIGN.md#gas). Not part of `make check`. |
+| `make repro-stranding` | Runs the unmodified upstream SDK against a requirement shaped as PR #2886 revision 3 specifies. Uses host `git`. |
+| `make clean` | Removes `dist/` and leaves `.cache/`. |
 
 ### Releases
 
-`make release-artifacts` writes the files of a release to `dist/release/`, with `SHA256SUMS`: the
-deployment manifest, creation code and deployment calldata; the runtime code, ABI and solc standard
-JSON input derived from the build; the vectors; and the two specification documents. It compiles
-the standard JSON input with the pinned solc and fails unless the result matches the Forge build
-byte for byte. Two runs on the same commit produce identical files.
+`make release-artifacts` writes a release's files to `dist/release/` with `SHA256SUMS`: the
+deployment files, runtime code, ABI, solc standard JSON input, vectors and the two specification
+documents. It recompiles the standard JSON input with the pinned solc and fails unless the result
+matches the Forge build byte for byte, so two runs on one commit produce identical files.
 
-Pushing a tag `vMAJOR.MINOR.PATCH` runs [`.github/workflows/release.yml`](.github/workflows/release.yml).
-It bootstraps without a cache, runs `make check` and `make repro-stranding`, writes the release
-files, attests their build provenance, and publishes them as a release. Tags `v0.*` are
-pre-releases. The release notes give the commands that verify the release attestation, the build
-provenance and the checksums. Other tags, such as `v0.1.0-rc.1`, start nothing when pushed;
-`gh workflow run release.yml --ref v0.1.0-rc.1` builds one as a draft release.
+Pushing a tag `vMAJOR.MINOR.PATCH` runs [`.github/workflows/release.yml`](.github/workflows/release.yml):
+a bootstrap without cache, `make check` and `make repro-stranding`, then the release files, their
+attested build provenance and the release itself, a pre-release for `v0.*`. Its notes give the
+verification commands. Other tags start nothing when pushed;
+`gh workflow run release.yml --ref <tag>` builds a draft release from one.
 
 ## Licence
 

@@ -33,27 +33,27 @@ interface IERC3009ReceiveBytes {
 
 /// @title Forwarder interface of the x402 `split` scheme
 /// @notice Settles one ERC-3009 authorization as two payments: one to a merchant and one fee.
-/// @dev The payer signs one `ReceiveWithAuthorization` to the forwarder for
-///      `merchantValue + feeValue`. The authorization nonce is a commitment to every field of
-///      `Split`, to the chain and to the forwarder, so the signature can only be used for exactly
-///      this split. Anyone may call `settle`.
+/// @dev The payer signs one `ReceiveWithAuthorization` to the forwarder for `amount`. The
+///      authorization nonce is the EIP-712 hash of the `Split`, under a domain naming the chain
+///      and the forwarder, so the signature can only be used for exactly this split.
 ///
 ///      The ERC-165 identifier of this interface is the XOR of the two `settle` selectors.
 interface IERC3009ForwarderSplit {
     /// @notice The terms of one payment: everything the payer commits to apart from the chain and
-    ///         the forwarder.
+    ///         the forwarder. The field names are those of the x402 wire format.
     /// @dev Every field is a static type, so the struct is ABI-encoded as its nine fields in
     ///      order, with nothing added. The fields are:
     ///
-    ///      - `token`: the ERC-3009 token to pay in.
+    ///      - `asset`: the ERC-3009 token to pay in.
     ///      - `from`: the payer, who signed the authorization.
-    ///      - `merchant`: the address paid `merchantValue`.
-    ///      - `merchantValue`: the amount for the merchant, in base units of `token`.
-    ///      - `feeReceiver`: the address paid `feeValue`. The zero address means the caller of
+    ///      - `payTo`: the merchant, paid at least `amount - feeAmount`.
+    ///      - `amount`: the total the payer authorizes, in base units of `asset`. It is the
+    ///        `value` of the ERC-3009 authorization.
+    ///      - `feeRecipient`: the address paid the fee. The zero address means the caller of
     ///        `settle`: the payer then committed to the zero address, and whoever settles is paid
     ///        the fee.
-    ///      - `feeValue`: the fee, in base units of `token`. May be zero, in which case no fee
-    ///        transfer is made.
+    ///      - `feeAmount`: the most the fee recipient is paid, in base units of `asset`. Less than
+    ///        `amount`. May be zero. A forwarder may pass some or all of it to `payTo`.
     ///      - `validAfter`: the time after which the authorization is valid, as the payer signed
     ///        it.
     ///      - `validBefore`: the time before which the authorization is valid, as the payer signed
@@ -61,12 +61,12 @@ interface IERC3009ForwarderSplit {
     ///      - `intentSalt`: a value chosen by the payer that enters the commitment. Every value is
     ///        valid. Two otherwise identical payments need different salts.
     struct Split {
-        address token;
+        address asset;
         address from;
-        address merchant;
-        uint256 merchantValue;
-        address feeReceiver;
-        uint256 feeValue;
+        address payTo;
+        uint256 amount;
+        address feeRecipient;
+        uint256 feeAmount;
         uint256 validAfter;
         uint256 validBefore;
         bytes32 intentSalt;
@@ -75,30 +75,31 @@ interface IERC3009ForwarderSplit {
     /// @notice Emitted once for each completed settlement.
     /// @dev A forwarder may emit it before it collects and pays. A settlement that fails reverts,
     ///      and the event with it, so the event is only ever seen for a completed settlement.
-    /// @param token The ERC-3009 token that was paid.
-    /// @param merchant The address that received `merchantValue`.
-    /// @param feeReceiver The address that received `feeValue`. When `Split.feeReceiver` was the
-    ///        zero address, this is the caller of `settle`, not the zero address.
+    /// @param asset The ERC-3009 token that was paid.
+    /// @param payTo The merchant, who received `amount` less the fee paid.
+    /// @param feeRecipient The address that received the fee. When `Split.feeRecipient` was
+    ///        the zero address, this is the caller of `settle`, not the zero address.
     /// @param from The payer, who signed the authorization.
     /// @param nonce The authorization nonce: the commitment the payer signed. It is computed from
-    ///        `Split.feeReceiver` as given, so from the zero address where that was given.
-    /// @param merchantValue The amount paid to `merchant`, in base units of `token`.
-    /// @param feeValue The amount paid to `feeReceiver`, in base units of `token`. May be zero.
+    ///        `Split.feeRecipient` as given, so from the zero address where that was given.
+    /// @param amount The total collected from `from` and paid out, in base units of `asset`.
+    /// @param feeAmount The fee paid to `feeRecipient`, in base units of `asset`: at most
+    ///        `Split.feeAmount`. May be zero.
     event Settled(
-        address indexed token,
-        address indexed merchant,
-        address indexed feeReceiver,
+        address indexed asset,
+        address indexed payTo,
+        address indexed feeRecipient,
         address from,
         bytes32 nonce,
-        uint256 merchantValue,
-        uint256 feeValue
+        uint256 amount,
+        uint256 feeAmount
     );
 
     /// @notice Settle using the token's standard ERC-3009 `v, r, s` entry point.
-    /// @dev Collects `merchantValue + feeValue` from `from` by calling the token's
-    ///      `receiveWithAuthorization` with the commitment as nonce, then pays both amounts. The
-    ///      call reverts as a whole if the collection or either transfer fails.
-    /// @param split The terms of the payment. A zero `feeReceiver` pays the fee to the caller of
+    /// @dev Collects `amount` from `from` by calling the token's `receiveWithAuthorization` with
+    ///      the commitment as nonce, then pays the merchant and the fee. The call reverts as a
+    ///      whole if the collection or either transfer fails.
+    /// @param split The terms of the payment. A zero `feeRecipient` pays the fee to the caller of
     ///        this function.
     /// @param v The `v` value of the payer's signature, passed to the token unchanged.
     /// @param r The `r` value of the payer's signature, passed to the token unchanged.
@@ -110,8 +111,8 @@ interface IERC3009ForwarderSplit {
     ///      bytes. The token decides how it is validated. A contract wallet can pay through this
     ///      overload only where the token validates contract-wallet signatures, as tokens that
     ///      check ERC-1271 do.
-    /// @param split The terms of the payment. `token` must implement the bytes-signature form of
-    ///        `receiveWithAuthorization`. A zero `feeReceiver` pays the fee to the caller of this
+    /// @param split The terms of the payment. `asset` must implement the bytes-signature form of
+    ///        `receiveWithAuthorization`. A zero `feeRecipient` pays the fee to the caller of this
     ///        function.
     /// @param signature The payer's signature, passed to the token unchanged. Its length does not
     ///        select this overload: a contract-wallet signature may itself be 65 bytes.
@@ -125,7 +126,11 @@ interface IERC165 {
 /// @title ERC-3009 Forwarder Split
 /// @notice Reference forwarder for the x402 `split` scheme. One deployment serves every token,
 ///         merchant and fee recipient on a chain.
-/// @dev The contract has no constructor arguments, no owner and no upgrade path. Its only storage
+/// @dev Anyone may call `settle`. It pays the fee recipient exactly `feeAmount` and the
+///      merchant exactly `amount - feeAmount`, and makes no fee transfer when `feeAmount` is
+///      zero.
+///
+///      The contract has no constructor arguments, no owner and no upgrade path. Its only storage
 ///      is a reentrancy flag, which holds the same value before and after every call, so it keeps
 ///      no state about any settlement.
 ///
@@ -153,26 +158,38 @@ interface IERC165 {
 contract ERC3009ForwarderSplit is IERC3009ForwarderSplit, IERC165 {
     /// @notice `settle` was called again before an earlier call to it had returned.
     error ReentrantCall();
-    /// @notice `token` is the zero address.
-    error ZeroToken();
+    /// @notice `asset` is the zero address.
+    error ZeroAsset();
     /// @notice `from`, the payer, is the zero address.
     error ZeroPayer();
-    /// @notice `merchant` is the zero address.
-    error ZeroMerchant();
-    /// @notice `merchantValue` is zero. The merchant must receive something.
-    error ZeroMerchantValue();
-    /// @notice `token` is this contract.
-    error ForwarderAsToken();
-    /// @notice `merchant` or `feeReceiver` is this contract, which would leave funds here.
+    /// @notice `payTo` is the zero address.
+    error ZeroPayTo();
+    /// @notice `feeAmount` is not less than `amount`. The merchant must receive something.
+    error FeeNotBelowAmount();
+    /// @notice `asset` is this contract.
+    error ForwarderAsAsset();
+    /// @notice `payTo` or `feeRecipient` is this contract, which would leave funds here.
     error ForwarderAsRecipient();
-    /// @notice `token` is an address without code.
-    error TokenHasNoCode();
+    /// @notice `asset` is an address without code.
+    error AssetHasNoCode();
     /// @notice A transfer out of this contract failed, or the token returned something other than
     ///         `true`.
-    /// @param token The token whose `transfer` was called.
+    /// @param asset The token whose `transfer` was called.
     /// @param to The intended recipient.
     /// @param value The amount that was to be transferred.
-    error SafeTransferFailed(address token, address to, uint256 value);
+    error SafeTransferFailed(address asset, address to, uint256 value);
+
+    /// @dev The EIP-712 domain of the commitment. Every conformant forwarder uses this name and
+    ///      version; the chain and its own address complete the domain.
+    bytes32 private constant _DOMAIN_TYPEHASH = keccak256(
+        "EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"
+    );
+    bytes32 private constant _DOMAIN_NAME_HASH = keccak256("ERC3009ForwarderSplit");
+    bytes32 private constant _DOMAIN_VERSION_HASH = keccak256("1");
+    bytes32 private constant _SPLIT_TYPEHASH = keccak256(
+        "Split(address asset,address from,address payTo,uint256 amount,address feeRecipient,"
+        "uint256 feeAmount,uint256 validAfter,uint256 validBefore,bytes32 intentSalt)"
+    );
 
     uint256 private constant _NOT_SETTLING = 1;
     uint256 private constant _SETTLING = 2;
@@ -206,24 +223,35 @@ contract ERC3009ForwarderSplit is IERC3009ForwarderSplit, IERC165 {
     /// @dev A convenience of this implementation, not part of `IERC3009ForwarderSplit`. A payer
     ///      computes the nonce itself and never signs one returned by a call. The result depends
     ///      on the chain and on the address this is called at.
-    /// @param split The terms of the payment. A zero `feeReceiver` is hashed as given; it is not
+    /// @param split The terms of the payment. A zero `feeRecipient` is hashed as given; it is not
     ///        replaced by a caller.
-    /// @return The nonce the payer signs: `keccak256` of the ABI encoding of the nine fields of
-    ///         `split` in order, followed by `block.chainid` and `address(this)`.
+    /// @return The nonce the payer signs: the EIP-712 hash of `split` as a `Split`, under the
+    ///         domain `ERC3009ForwarderSplit`, version `1`, `block.chainid` and `address(this)`.
     function computeNonce(Split calldata split) public view returns (bytes32) {
-        return keccak256(abi.encode(split, block.chainid, address(this)));
+        bytes32 domainSeparator = keccak256(
+            abi.encode(
+                _DOMAIN_TYPEHASH,
+                _DOMAIN_NAME_HASH,
+                _DOMAIN_VERSION_HASH,
+                block.chainid,
+                address(this)
+            )
+        );
+        // Every field of `Split` is static, so its ABI encoding is its EIP-712 `encodeData`.
+        bytes32 structHash = keccak256(abi.encode(_SPLIT_TYPEHASH, split));
+        return keccak256(abi.encodePacked("\x19\x01", domainSeparator, structHash));
     }
 
     /// @inheritdoc IERC3009ForwarderSplit
     function settle(Split calldata split, uint8 v, bytes32 r, bytes32 s) external nonReentrant {
         bytes32 nonce = _validateAndComputeNonce(split);
-        address feeReceiver = _announce(split, nonce);
+        address feeRecipient = _announce(split, nonce);
 
-        IERC3009ReceiveVRS(split.token)
+        IERC3009ReceiveVRS(split.asset)
             .receiveWithAuthorization(
                 split.from,
                 address(this),
-                split.merchantValue + split.feeValue,
+                split.amount,
                 split.validAfter,
                 split.validBefore,
                 nonce,
@@ -232,41 +260,41 @@ contract ERC3009ForwarderSplit is IERC3009ForwarderSplit, IERC165 {
                 s
             );
 
-        _distribute(split, feeReceiver);
+        _distribute(split, feeRecipient);
     }
 
     /// @inheritdoc IERC3009ForwarderSplit
     function settle(Split calldata split, bytes calldata signature) external nonReentrant {
         bytes32 nonce = _validateAndComputeNonce(split);
-        address feeReceiver = _announce(split, nonce);
+        address feeRecipient = _announce(split, nonce);
 
-        IERC3009ReceiveBytes(split.token)
+        IERC3009ReceiveBytes(split.asset)
             .receiveWithAuthorization(
                 split.from,
                 address(this),
-                split.merchantValue + split.feeValue,
+                split.amount,
                 split.validAfter,
                 split.validBefore,
                 nonce,
                 signature
             );
 
-        _distribute(split, feeReceiver);
+        _distribute(split, feeRecipient);
     }
 
     /// @dev Rejects terms that could only be a mistake, before anything moves, and returns the
-    ///      commitment. A zero `feeReceiver`, a zero `feeValue` and a zero `intentSalt` are all
-    ///      valid, and `merchant` may equal `feeReceiver`.
+    ///      commitment. A zero `feeRecipient`, a zero `feeAmount` and a zero `intentSalt` are all
+    ///      valid, and `payTo` may equal `feeRecipient`.
     function _validateAndComputeNonce(Split calldata split) private view returns (bytes32) {
-        if (split.token == address(0)) revert ZeroToken();
+        if (split.asset == address(0)) revert ZeroAsset();
         if (split.from == address(0)) revert ZeroPayer();
-        if (split.merchant == address(0)) revert ZeroMerchant();
-        if (split.merchantValue == 0) revert ZeroMerchantValue();
-        if (split.token == address(this)) revert ForwarderAsToken();
-        if (split.merchant == address(this) || split.feeReceiver == address(this)) {
+        if (split.payTo == address(0)) revert ZeroPayTo();
+        if (split.feeAmount >= split.amount) revert FeeNotBelowAmount();
+        if (split.asset == address(this)) revert ForwarderAsAsset();
+        if (split.payTo == address(this) || split.feeRecipient == address(this)) {
             revert ForwarderAsRecipient();
         }
-        if (split.token.code.length == 0) revert TokenHasNoCode();
+        if (split.asset.code.length == 0) revert AssetHasNoCode();
 
         return computeNonce(split);
     }
@@ -274,39 +302,36 @@ contract ERC3009ForwarderSplit is IERC3009ForwarderSplit, IERC165 {
     /// @dev Resolves who is paid the fee and emits `Settled`. This happens before any external
     ///      call, so no event follows a call into the token. If the collection or a transfer then
     ///      fails, the whole call reverts and the event is discarded with it.
-    /// @return feeReceiver The address the fee is paid to: `split.feeReceiver`, or the caller of
-    ///         `settle` when the payer committed to the zero address. `nonce` was computed from
-    ///         `split.feeReceiver` as given.
-    function _announce(Split calldata split, bytes32 nonce) private returns (address feeReceiver) {
-        feeReceiver = split.feeReceiver == address(0) ? msg.sender : split.feeReceiver;
+    /// @return feeRecipient The address the fee is paid to: `split.feeRecipient`, or the caller
+    ///         of `settle` when the payer committed to the zero address. `nonce` was computed from
+    ///         `split.feeRecipient` as given.
+    function _announce(Split calldata split, bytes32 nonce) private returns (address feeRecipient) {
+        feeRecipient = split.feeRecipient == address(0) ? msg.sender : split.feeRecipient;
 
         emit Settled(
-            split.token,
-            split.merchant,
-            feeReceiver,
-            split.from,
-            nonce,
-            split.merchantValue,
-            split.feeValue
+            split.asset, split.payTo, feeRecipient, split.from, nonce, split.amount, split.feeAmount
         );
     }
 
-    /// @dev Pays both amounts out of what was just collected.
-    function _distribute(Split calldata split, address feeReceiver) private {
-        _safeTransfer(split.token, split.merchant, split.merchantValue);
+    /// @dev Pays the merchant and the fee out of what was just collected.
+    function _distribute(Split calldata split, address feeRecipient) private {
+        // `feeAmount < amount` was checked, so this cannot underflow and is never zero.
+        unchecked {
+            _safeTransfer(split.asset, split.payTo, split.amount - split.feeAmount);
+        }
         // A zero fee is valid: whoever submits the transaction decides whether the fee is worth
-        // the gas. The fee receiver stays committed, but no zero-value transfer is made.
-        if (split.feeValue != 0) _safeTransfer(split.token, feeReceiver, split.feeValue);
+        // the gas. The fee recipient stays committed, but no zero-value transfer is made.
+        if (split.feeAmount != 0) _safeTransfer(split.asset, feeRecipient, split.feeAmount);
     }
 
     /// @dev Calls the token's `transfer` and accepts either no return data or data whose first
     ///      word is one. Anything after the first word is ignored.
-    function _safeTransfer(address token, address to, uint256 value) private {
+    function _safeTransfer(address asset, address to, uint256 value) private {
         (bool success, bytes memory returnData) =
-            token.call(abi.encodeCall(IERC20Transfer.transfer, (to, value)));
+            asset.call(abi.encodeCall(IERC20Transfer.transfer, (to, value)));
 
         if (!success || (returnData.length != 0 && !_returnedTrue(returnData))) {
-            revert SafeTransferFailed(token, to, value);
+            revert SafeTransferFailed(asset, to, value);
         }
     }
 

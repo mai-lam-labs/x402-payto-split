@@ -30,7 +30,7 @@ and leaves everything else open.
 - **What the client signs.** The requirement, the payload and the commitment. A client knows what
   it has authorized, whichever forwarder and facilitator are involved.
 - **What a forwarder guarantees.** It takes the committed total from the client and pays all of
-  it out, with the merchant receiving at least its committed amount
+  it out, with the fee recipient receiving at most the committed fee and the merchant the rest
   ([Invariants](scheme_split_evm.md#invariants)).
 - **What a facilitator advertises.** The forwarder it settles through and the tokens and
   asset transfer methods it accepts, in `/supported`. A resource server issues nothing beyond that.
@@ -65,30 +65,32 @@ A scheme identifier is the one field every client checks before signing, so the 
 own scheme. `payTo` is the merchant, as in every other x402 scheme. `make repro-stranding`
 demonstrates both the failure and the control case.
 
-The commitment is:
+## The commitment
 
-```solidity
-keccak256(abi.encode(
-    token,
-    from,
-    merchant,
-    merchantValue,
-    feeReceiver,
-    feeValue,
-    validAfter,
-    validBefore,
-    intentSalt,
-    block.chainid,
-    address(this)
-))
+The commitment is the EIP-712 hash of a `Split` message
+([`scheme_split_evm.md`](scheme_split_evm.md#commitment)):
+
+```
+EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)
+Split(address asset,address from,address payTo,uint256 amount,address feeRecipient,uint256 feeAmount,uint256 validAfter,uint256 validBefore,bytes32 intentSalt)
 ```
 
-On the wire, `merchant` is `payTo`, `merchantValue` is `amount − extra.feeAmount`, `feeReceiver` is
-`extra.feeRecipient` and `feeValue` is `extra.feeAmount`.
+The domain is `ERC3009ForwarderSplit`, version `1`, the chain and the forwarder. The forwarder's
+own address is the domain's `verifyingContract`, which is what tells one forwarder's commitments
+from another's. The fields carry the wire names. `amount` is the total, which is also the
+ERC-3009 `value` the payer signs, so the forwarder passes it through and the merchant's share is
+`amount − feeAmount`. `intentSalt` is an opaque `bytes32` chosen by the client. Every value is
+valid, zero included.
 
-The commitment carries no version. The encoding is part of the scheme, and the forwarder's own
-address is one of its inputs, which is what tells one forwarder's commitments from another's.
-`intentSalt` is an opaque `bytes32` chosen by the client. Every value is valid, zero included.
+EIP-712 rather than a bespoke `abi.encode` hash, as an earlier draft had
+([issue #1](https://github.com/mai-lam-labs/x402-payto-split/issues/1)): every EIP-712 library
+computes the same value, which matters for implementations in other languages, and the chain and
+forwarder binding becomes a named, typed domain. It does not change what a wallet shows today. The
+payer signs the token's `ReceiveWithAuthorization`, in which the nonce is an opaque `bytes32`. A
+wallet given the `Split` typed data could recompute the nonce and show the split, where a bespoke
+encoding would need split-specific code. It adds a little gas to each settlement ([Gas](#gas)). The
+forwarder does not implement ERC-5267 `eip712Domain()`: every field of the domain is already known
+to the client, and the forwarder verifies no signature under it.
 
 ## The specification and the reference forwarder
 
@@ -120,12 +122,10 @@ implementation's address as "to be determined".
 
 Both `settle` overloads take the terms of the payment as one `Split` struct, as x402's own
 Permit2 proxy takes its permit and witness. The struct's nine fields are static, so it is encoded
-exactly as nine separate arguments would be: the commitment and the calldata after the selector
-are the same bytes either way, and only the selectors differ. The IR pipeline is used because it
-compiles calldata struct access without the cost the legacy pipeline adds. In a comparison on
-Solidity 0.8.30 the struct form cost about 2,700 gas more than separate arguments under the
-legacy pipeline and about 425 more under IR, and the IR build of the struct form was cheaper and
-smaller than the legacy build of the flat one.
+exactly as nine separate arguments would be: the calldata after the selector is the same bytes
+either way, and the same encoding after the type hash is the struct's EIP-712 `encodeData`. The
+IR pipeline is used because it compiles calldata struct access without most of the cost the
+legacy pipeline adds ([Gas](#gas)).
 
 These compiler settings belong to this repository's own build of the forwarder. The x402 fork's
 contract build settings are not changed, and nothing here asks upstream to change its compiler
@@ -154,39 +154,40 @@ facilitator also recovers the signer of an `eip3009` signature offchain, which t
 permits but does not require, so that a signature from the wrong key is refused before any chain
 call.
 
-Both paths derive `value` as `merchantValue + feeValue`, call only
-`receiveWithAuthorization`, transfer both legs with SafeERC20 semantics and emit:
+Both paths collect `amount`, call only `receiveWithAuthorization`, transfer both legs with
+SafeERC20 semantics and emit:
 
 ```solidity
 event Settled(
-    address indexed token,
-    address indexed merchant,
-    address indexed feeReceiver,
+    address indexed asset,
+    address indexed payTo,
+    address indexed feeRecipient,
     address from,
     bytes32 nonce,
-    uint256 merchantValue,
-    uint256 feeValue
+    uint256 amount,
+    uint256 feeAmount
 );
 ```
 
-In `Settled`, `feeReceiver` is the address the fee was paid to. The reference forwarder emits the
-event before it collects and pays, so that no event follows an external call. A settlement that
-fails reverts, and the event with it.
+In `Settled`, `feeRecipient` is the address the fee was paid to and `feeAmount` the fee paid. The
+reference forwarder emits the event before it collects and pays, so that no event follows an
+external call. A settlement that fails reverts, and the event with it.
 
-The reference forwarder rejects a zero token, payer, merchant or merchant amount, itself as the
-token or as a recipient, and a token address without code. These guards are its own. They stop a
-call that could only be a mistake before anything moves, and the `feeReceiver == address(this)`
-check keeps a fee from being left in the forwarder. The specification does not require them: its
-verification rules no longer mention the forwarder as a recipient, and a facilitator meets that
-case as a failed simulation.
+The reference forwarder rejects a zero asset, payer or `payTo`, a fee that is not less than
+`amount` (which would leave the merchant nothing), itself as the asset or as a recipient, and an
+asset address without code. These guards are its own. They stop a call that could only be a
+mistake before anything moves, and the `feeRecipient == address(this)` check keeps a fee from
+being left in the forwarder. The specification does not require them: its
+verification rules do not mention the forwarder as a recipient, and a facilitator meets that case
+as a failed simulation.
 
 What the reference forwarder deliberately accepts:
 
-- **A zero fee.** It then makes no transfer to the fee receiver. Whether a fee is worth settling
+- **A zero fee.** It then makes no transfer to the fee recipient. Whether a fee is worth settling
   is the submitter's decision.
 - **A zero salt.** Every `bytes32` is a valid `intentSalt`.
-- **The merchant as the fee receiver.** The two legs then go to one address.
-- **A zero fee receiver.** The payer commits to the zero address, and the fee is paid to whoever
+- **The merchant as the fee recipient.** The two legs then go to one address.
+- **A zero fee recipient.** The payer commits to the zero address, and the fee is paid to whoever
   calls `settle`.
 
 It has a reentrancy guard on both `settle` overloads, as defence in depth. The guard is not what
@@ -209,8 +210,8 @@ forwarder has no owner the contract answers to. The suite checks that such a tok
 
 The guard's flag rests at a non-zero value and returns to it. A flag that returned to zero would
 earn a storage refund, and the forwarder's token balance returning to zero already earns one.
-Together they exceed the refund limit: measured, a zero-based flag cost about 11,100 gas for each
-settlement and the non-zero form costs about 2,300.
+Together they exceed the refund limit, which made a zero-based flag several times more expensive
+([Gas](#gas)).
 
 Forge's linter does not recognise a reentrancy guard and reports the guard's own flag, so
 `foundry.toml` excludes that one lint (`reentrancy-no-eth`). The contract itself carries no lint
@@ -218,22 +219,86 @@ exemptions: `Settled` is emitted before any external call.
 
 ## Gas
 
-Whole-transaction gas for one settlement of USDC against the vendored USDC code, on a local Anvil
-chain, with every recipient already holding USDC. Measured on 2026-11-29 on the build recorded in
-[`deployments/erc3009-forwarder-split.json`](deployments/erc3009-forwarder-split.json). Anvil
-1.10.1 and a nightly build gave the same Prague figures; Amsterdam is the nightly's implementation.
+Every gas figure for this repository is in this section. `make gas` measures them: one settlement
+of USDC of each kind on a local Anvil chain running the vendored USDC code, under each hardfork in
+`GAS_HARDFORKS` (Paris, Prague, Osaka and Amsterdam by default), and prints the tables below. Every
+recipient already holds USDC, and one settlement of each kind is made before any is measured.
+Calldata cost moves by a few tens of gas with the bytes of the salt and the signature. Nothing has
+been measured on a public network.
 
-| Settlement | Prague | Amsterdam |
+Measured on 2026-12-01 with Anvil 1.10.1, on the build recorded in
+[`deployments/erc3009-forwarder-split.json`](deployments/erc3009-forwarder-split.json). Paris,
+Prague and Osaka give identical figures, so the first column holds for every fork Ethereum has run
+since the Merge. Amsterdam is the execution half of Glamsterdam, as Foundry 1.10.1 implements it.
+
+| Settlement | Paris to Osaka | Amsterdam |
 |---|---|---|
 | Plain `exact`: `transferWithAuthorization` to the merchant | 85,421 | 183,241 |
-| `split`, `eip3009`, named fee recipient | 115,851 | 221,471 |
-| `split`, `eip3009`, fee paid to the submitter | 115,603 | 221,223 |
-| `split`, `eip3009`, zero fee | 104,908 | 203,328 |
-| `split`, `eip3009-bytes`, named fee recipient (EOA payer) | 116,407 | 222,027 |
+| `split`, `eip3009`, named fee recipient | 116,276 | 221,896 |
+| `split`, `eip3009`, fee paid to the submitter | 116,028 | 221,648 |
+| `split`, `eip3009`, zero fee | 105,313 | 203,733 |
+| `split`, `eip3009-bytes`, named fee recipient (EOA payer) | 116,835 | 222,455 |
 
-A `split` settlement with a fee costs about 30,400 gas more than a plain `exact` one under Prague,
-and about 38,200 more under Amsterdam. The reentrancy guard accounts for 2,334 of that under both
-schedules. Nothing has been measured on a public network.
+A `split` settlement with a fee costs 30,855 gas more than a plain `exact` one up to Osaka, and
+38,655 more under Amsterdam.
+
+### Where the difference goes
+
+`make gas` traces the first two rows and attributes each opcode's own gas to a category. Up to
+Osaka:
+
+| Category | `exact` | `split` | Difference | What the difference is |
+|---|---|---|---|---|
+| Intrinsic (21,000 and calldata) | 23,524 | 24,400 | 876 | Three more words of calldata |
+| SSTORE | 25,800 | 51,900 | 26,100 | The forwarder's balance from zero to the total (20,000) and down twice more (200); the fee recipient's balance (2,900); the guard flag set and reset (3,000) |
+| SLOAD | 15,400 | 23,500 | 8,100 | First reads of the forwarder's balance, the fee recipient's balance and the guard flag (3 × 2,100), and USDC's checks in two more calls |
+| LOG | 3,256 | 9,667 | 6,411 | Two more `Transfer` events (2 × 1,756) and `Settled` (2,899) |
+| Calls | 5,800 | 6,300 | 500 | Two more calls into USDC, all warm |
+| Account access | 5,200 | 7,900 | 2,700 | The forwarder's first touch of USDC, cold |
+| KECCAK256 | 798 | 1,752 | 954 | The EIP-712 commitment and the balance slots of more accounts |
+| Other opcodes | 5,643 | 13,557 | 7,914 | `settle`'s own code, and USDC running two more transfers |
+| Refunds and credits | 0 | −22,700 | −22,700 | The forwarder's balance back to zero (19,900); the guard flag back to its resting value (2,800) |
+| **Total** | **85,421** | **116,276** | **30,855** | |
+
+Most of the difference is the two more token transfers and their events. The forwarder's balance
+going from zero to the total and back nets about 300, the guard about 2,300.
+
+Amsterdam changes these costs:
+
+| Operation | Up to Osaka | Amsterdam |
+|---|---|---|
+| Creating a storage slot (zero to non-zero) | 20,000 | 108,020 |
+| Changing a non-zero slot | 2,900 | 10,100 |
+| Refund for restoring a non-zero slot's original value | 2,800 | 10,000 |
+| A slot created and cleared in the same transaction | 19,900 refunded at the end | 97,820 credited back when it is cleared, and 10,000 refunded at the end |
+| Cold account access | 2,600 | 3,000 |
+| Intrinsic transaction gas | 21,000 | 15,000 |
+
+Most of a plain `exact` settlement's cost under Amsterdam is the slot ERC-3009 creates to mark the
+authorization used, which `split` pays too. What `split` adds grows by 7,800, nearly all of it the
+fee recipient's balance write (7,200) and the cold access to USDC (400 to 600). The forwarder's
+balance and the guard cost about what they did, because their higher write costs come back as
+higher credits and refunds. In the Amsterdam breakdown that `make gas` prints, the credit for the
+forwarder's balance appears among the refunds and credits.
+
+### Measured once
+
+These were measured for a decision and are not repeated by `make gas`.
+
+- **The EIP-712 commitment** adds 425 gas to every `eip3009` settlement over the earlier
+  `abi.encode` commitment, under both schedules.
+- **The reentrancy guard** nets 2,334. A flag resting at zero cost about 11,100 for each
+  settlement, because its refund and the forwarder's balance refund together exceed the refund
+  limit.
+- **The struct argument.** In a comparison on Solidity 0.8.30, the struct form of `settle` cost
+  about 2,700 more than separate arguments under the legacy pipeline and about 425 more under IR,
+  and the IR build of the struct form was cheaper and smaller than the legacy build of the flat
+  one.
+- **A forwarder that already holds the token** settles at exactly the same cost, under both
+  schedules, so nothing is gained by leaving a balance in it.
+- **The author's earlier designs** ([`RETROSPECTIVE.md`](RETROSPECTIVE.md#earlier-designs-by-this-proposals-author)),
+  under Prague: Splits v2 behind `payTo` added about 52,000 gas to a settlement, and the merchant
+  allowance to a shared settler about 32,000, or about 44,000 with the forward to a cold address.
 
 ## The fee: what is fixed and what is suggested
 

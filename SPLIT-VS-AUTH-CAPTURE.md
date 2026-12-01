@@ -93,6 +93,5 @@ every relay.
   earlier call of the same transaction, but the forwarder does not do it.
 - Everything `auth-capture` already has: a merged specification, published addresses and SDK code.
 
-A `split` settlement of USDC measured about 115,900 gas on a local chain running the real USDC
-code, against 85,400 for a plain `exact` settlement. The `auth-capture` path has not been
-measured.
+The gas of a `split` settlement is measured in [`DESIGN.md`](DESIGN.md#gas). The `auth-capture`
+path has not been measured.

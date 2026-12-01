@@ -94,7 +94,7 @@ X402_RUNNER = $(X402_MOUNT_POINTS) && docker run --rm --pull=never --network non
 	pnpm-download x402-deps x402-core-build x402-upstream-commit x402-status toolchain-status \
 	toolchain-versions verify-tools verify-vendor build test fmt fmt-check vectors vectors-check \
 	deployment deployment-check release-artifacts x402-vector-test x402-typecheck x402-format \
-	x402-format-check x402-test x402-lint x402-build check repro-stranding e2e
+	x402-format-check x402-test x402-lint x402-build check repro-stranding e2e gas
 
 help:
 	@echo "Targets:"
@@ -126,6 +126,7 @@ help:
 	@echo "  x402-build      build the x402 EVM package and check the split entry points exist"
 	@echo "  x402-test       run the whole x402 EVM unit suite offline"
 	@echo "  e2e             run client, server and facilitator end to end on a local chain"
+	@echo "  gas             measure settlement gas on a local chain under each of GAS_HARDFORKS"
 	@echo "  check           verify tools, formatting, build, tests and the end-to-end run"
 	@echo "  repro-stranding show an unmodified x402 client stranding funds under PR #2886 rev 3"
 	@echo "  release-artifacts write the release files and SHA256SUMS to dist/release/ (offline)"
@@ -380,6 +381,24 @@ e2e: build x402-status
 	  '"/workspace/.cache/tools/foundry/$(FOUNDRY_VERSION)/anvil" --chain-id 1 --silent & pid=$$!; \
 	  trap "kill $$pid 2>/dev/null || true" EXIT; \
 	  $(X402_EVM_DIR)/node_modules/.bin/tsx e2e/split.ts'
+
+# Measures the gas of one settlement of each kind, and where the difference from a plain `exact`
+# settlement goes, under each hardfork in GAS_HARDFORKS. Prints Markdown for the Gas section of
+# DESIGN.md. Anvil runs in the container with step tracing, as in e2e, so the target stays offline.
+GAS_HARDFORKS ?= paris prague osaka amsterdam
+
+gas: build x402-status
+	@$(X402_MOUNT_POINTS) && for fork in $(GAS_HARDFORKS); do \
+	  docker run --rm --pull=never --network none \
+	    --user "$$(id -u):$$(id -g)" -e HOME=/tmp/home -e FORK="$$fork" \
+	    -v "$(PROJECT_DIR):/workspace" \
+	    -v "$(X402_NODE_MODULES_DIR):$(X402_WORKSPACE_DIR)/node_modules" \
+	    -w /workspace $(NODE_IMAGE) sh -euc \
+	    '"/workspace/.cache/tools/foundry/$(FOUNDRY_VERSION)/anvil" --chain-id 1 --silent \
+	      --steps-tracing --hardfork "$$FORK" & pid=$$!; \
+	    trap "kill $$pid 2>/dev/null || true" EXIT; \
+	    $(X402_EVM_DIR)/node_modules/.bin/tsx e2e/gas.ts "$$FORK"' || exit 1; \
+	done
 
 # Reproduces the stranding hazard of PR #2886 revision 3 using the x402 SDK exactly as upstream
 # published it. Every tracked SDK file this checkout has modified is replaced, inside the container

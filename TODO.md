@@ -5,7 +5,7 @@ the source and the tests, not proof.
 
 ## Verified
 
-Both commands run offline in the pinned container, last on 2026-11-30, and the CI workflow runs
+Both commands run offline in the pinned container, last on 2026-12-01, and the CI workflow runs
 them on every push:
 
 - `make check` exits 0: tool and vendor checksums; formatting; deployment and vector staleness;
@@ -23,8 +23,13 @@ Not repeated for the current state: a run from a copy with no caches.
       adds them under `specs/schemes/split/` in one signed commit on current upstream.
 - [x] The fork's branch `feat/payto-split` is that commit plus one signed commit with the SDK
       implementation. This repository pins it.
-- [ ] Open the specification PR from `specs/split-scheme` as a draft, then link it from #937 and
-      #2886. The author of #2886 offered to close it in the new PR's favour.
+- [x] The specification PR is open as a draft:
+      [x402 PR #4532](https://github.com/x402-foundation/x402/pull/4532), linked from #937 and
+      #2886.
+- [ ] Bring #4532 up to date with the EIP-712 commitment: amend its specification commit, rebase
+      `feat/payto-split` onto it, sign both, and update the PR description, which cites v0.1.0.
+- [ ] Take #4532 out of draft after review. The author of #2886 offered to close it in #4532's
+      favour.
 - [ ] Where the forwarder lives is for the maintainers to decide: this repository, referenced by
       address as `auth-capture` references its escrow, or upstream's contract tree with the
       implementation PR.
@@ -32,12 +37,13 @@ Not repeated for the current state: a run from a copy with no caches.
       `e2e/` suite, an entry in the examples, a README and a changeset. The two generator scripts
       read files outside the fork. After the specification PR merges, the branch is rebased onto
       upstream and signed again.
-- [ ] The comment posted on PR #2886 says the specification lists every difference from revision
-      3 "in section 1". That table is now in `RETROSPECTIVE.md`; say so when linking the new PR
-      from #2886.
 
 ## Specification
 
+- [x] The nonce is the EIP-712 hash of the forwarder's `Split` struct, whose fields carry the wire
+      names, with `amount` as the total
+      ([issue #1](https://github.com/mai-lam-labs/x402-payto-split/issues/1)). The contract, the
+      SDK, the vectors and the specification agree, and a review found no blocking issue.
 - [ ] The reference implementation's address and runtime code hash are "to be determined". Before
       finalization: rebuild, regenerate the address, hashes and vectors, and put both values into
       the specification.
@@ -55,8 +61,8 @@ Not repeated for the current state: a run from a copy with no caches.
       consumes an authorization.
 - [ ] An independent security review before any address is presented as final. The provisional
       build must not be deployed as final infrastructure.
-- [ ] Gas is measured on a local chain only ([`DESIGN.md`](DESIGN.md)). Measure one settlement on
-      a public test network, and a contract-wallet payer through `eip3009-bytes`.
+- [ ] Gas is measured on a local chain only (`make gas`, [`DESIGN.md`](DESIGN.md#gas)). Measure one
+      settlement on a public test network, and a contract-wallet payer through `eip3009-bytes`.
 
 ## SDK
 
@@ -64,8 +70,8 @@ Not repeated for the current state: a run from a copy with no caches.
       in the SDK, vectors and e2e. The vector labels `vrs`, `bytes` and `submitter`, and the file
       `erc3009-forwarder-split.bytes.json`, keep their names.
 - [x] The receipt must carry the token's `AuthorizationUsed` for the payer and nonce, and a
-      `Settled` that satisfies invariant 4 (merchant amount at least the committed one, amounts
-      summing to the total).
+      `Settled` that satisfies invariant 4: exactly the committed total, and at most the committed
+      fee.
 - [ ] The resource server reads `/supported` when it is initialized and does not refresh it. A
       schedule that changes between the 402 response and the paid request makes the payment fail
       to match.
@@ -89,6 +95,8 @@ Deliberate for a reference implementation:
 
 ## Vectors
 
+- [x] Each valid vector carries the commitment as EIP-712 typed data that any EIP-712
+      implementation can hash as it stands, with the domain separator and struct hash beside it.
 - [ ] The invalid cases are consumed only by the SDK. Forge does not run them.
 - [ ] Cases that depend on chain state (a used authorization, the balance, the forwarder's code)
       are not in the vectors. The end-to-end run covers them.
@@ -98,6 +106,14 @@ Deliberate for a reference implementation:
 
 ## Deployment
 
+- [x] Release [v0.1.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.1.0)
+      publishes the deployment files, ABI, runtime code, solc standard JSON input, vectors and
+      specification, with attested build provenance. It is a pre-release, and GitHub does not
+      make pre-releases immutable, so it has no release attestation yet. It predates the EIP-712
+      commitment, so its address and vectors are superseded.
+- [ ] Publish v0.2.0, with the EIP-712 commitment, as a pre-release.
+- [ ] The release notes of a pre-release list `gh release verify` and `gh release verify-asset`,
+      which pass only once a release is immutable. Leave them out of pre-release notes.
 - [ ] A networked, explicit Make target that checks the factory and the forwarder's runtime code
       on a given RPC endpoint, without host tools or secrets.
 - [ ] The supported chains, with the deterministic deployment proxy confirmed on each.

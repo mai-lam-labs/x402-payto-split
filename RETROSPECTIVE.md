@@ -179,10 +179,8 @@ gas than the payment, and batching facilitators credit balances instead of trans
 
 - **`split` is for payments settled individually on chain,** where the fee is what pays for that
   settlement. `batch-settlement` is the scheme for payments too small for that.
-- **The forwarder adds two token transfers to the one a plain payment makes.** A USDC settlement
-  through the reference forwarder measured about 115,900 gas on a local chain running the real
-  USDC code, against 85,400 for a plain `exact` settlement: about 30,400 more. Nothing has been
-  measured on a public network.
+- **The forwarder adds two token transfers to the one a plain payment makes.** The extra gas is
+  mostly theirs; [`DESIGN.md`](DESIGN.md#gas) has the measurements.
 
 ### "A transfer-type signature can be landed without the split"
 
@@ -216,12 +214,12 @@ Everything the two reviews of #2886 asked for is carried into `split`:
 | Review point | In `split` |
 |---|---|
 | `intentSalt` has to travel on the wire | `payload.authorization.intentSalt` |
-| `value` derived as the sum of the legs, so nothing is left over | Forwarder invariant 3 |
+| `value` derived as the sum of the legs, so nothing is left over | `value` is the committed `amount`, and all of it is paid out (forwarder invariants 3 and 4) |
 | Transfers revert as a whole | Forwarder invariant 4 |
 | Fee-on-transfer and rebasing tokens scoped out | Stated with the invariants |
 | The token in the commitment | Included |
 | Verification matches `exact`: amount, asset, network, balance, unused nonce | Verification rules 1, 7 and 12 |
-| The wire fee receiver has to match the one on chain | The fee receiver is a `settle` argument covered by the commitment |
+| The wire fee receiver has to match the one on chain | The fee recipient is a field of the `settle` argument covered by the commitment |
 | Simulate before reporting a payment valid | Required (rule 14) |
 | Token metadata from `extra` is untrusted | Stated under the requirements |
 | Position against `auth-capture` | [`SPLIT-VS-AUTH-CAPTURE.md`](SPLIT-VS-AUTH-CAPTURE.md) |
@@ -236,14 +234,14 @@ Everything the two reviews of #2886 asked for is carried into `split`:
 | Forwarder address | `payTo` and `extra.forwarderSplit.forwarder` | `extra.forwarder`, required, copied from the facilitator's `/supported` entry; a client signs only to a forwarder it trusts |
 | What a forwarder is | The contract of the proposal | Any contract that meets six invariants on the behaviour of `settle`; a reference implementation is provided |
 | Forwarder deployment | One for each token and fee receiver, set in the constructor | One constructor-free contract for every token and fee recipient |
-| Commitment | Does not include the token | Includes the token |
-| `settle` arguments | Token and fee receiver are constructor immutables | Token and fee receiver are arguments covered by the commitment |
-| Commitment version | `commitVersion` on the wire, scoped to a deployment | None; the forwarder's address is a commitment input and tells one forwarder's commitments from another's |
+| Commitment | Does not include the token | The EIP-712 hash of a `Split` struct, which includes the token |
+| `settle` arguments | Token and fee receiver are constructor immutables | Token and fee recipient are fields of the `Split` argument covered by the commitment |
+| Commitment version | `commitVersion` on the wire, scoped to a deployment | The EIP-712 domain version, fixed by the scheme; the forwarder's address is the domain's `verifyingContract` and tells one forwarder's commitments from another's |
 | `intentSalt` | Random; zero is rejected | An opaque `bytes32` chosen by the client; every value is valid |
 | On-chain binding check | Read `token()`, `feeReceiver()` and `COMMIT_VERSION()` from the forwarder | Compare the forwarder's runtime code with the code the facilitator expects |
 | Interface detection | None | ERC-165, with the identifier of the two `settle` overloads |
 | Signature entry point | `v, r, s` | `v, r, s` and opaque `bytes`, selected by `extra.assetTransferMethod` |
-| Event | `from` and `nonce` indexed | `token`, `merchant` and `feeReceiver` indexed |
+| Event | `from` and `nonce` indexed | `asset`, `payTo` and `feeRecipient` indexed |
 | Zero fee | Not addressed | `feeAmount` MAY be zero |
 | Fee recipient | Fixed in the forwarder's constructor | An address, or the zero address for whoever submits the settlement |
 | Fee acceptance | Not addressed | Facilitator policy, at verification and at settlement |
@@ -252,25 +250,26 @@ Everything the two reviews of #2886 asked for is carried into `split`:
 | Error codes | None | Namespaced `invalid_split_evm_*` |
 | Deterministic deployment | Not specified | For the reference implementation: Arachnid factory, zero salt, exact metadata-free initcode |
 
-The names `merchant`, `merchantValue`, `feeReceiver` and `feeValue` are kept from #2886 in the
-contract interface and the commitment. Revision 3 is the text at commit
-[`f015d14`](https://github.com/cipherwebllc/x402/tree/f015d140edb1053afbeda5e14caf88685c7f4a8d)
+The contract interface and the commitment use the wire names, `asset`, `payTo`, `amount`,
+`feeRecipient` and `feeAmount`, where #2886 has `merchant`, `merchantValue`, `feeReceiver` and
+`feeValue`, and commit to the total rather than the merchant's share. Revision 3 is the text at
+commit [`f015d14`](https://github.com/cipherwebllc/x402/tree/f015d140edb1053afbeda5e14caf88685c7f4a8d)
 of the PR author's branch.
 
 ## Earlier designs by this proposal's author
 
 All three keep the stock client. The first two were built and measured before this repository
-turned to #2886's mechanism, and the gas figures are for Ethereum under the Prague schedule.
+turned to #2886's mechanism; their gas is in [`DESIGN.md`](DESIGN.md#measured-once).
 
 - **Splits v2 behind `payTo`.** `payTo` was a Splits push split at an address computed from its
   terms, and whoever called `distribute` received the reward. It needed nothing new on chain.
   It was dropped because the reward is a share of the payment, at most 6.5535%, never an amount,
-  and every change of terms is a new address. It added about 52,000 gas to a settlement.
+  and every change of terms is a new address.
 - **Merchant allowance to a shared settler.** The merchant gave one shared contract an allowance
   and signed terms for each payment. The contract landed the client's transfer and took the fee
-  from the merchant, and could forward the rest to a cold address. It added about 32,000 gas, or
-  about 44,000 with the forward. It was set aside for #2886's mechanism, which needs no key on
-  the merchant's server and no merchant signature for each payment.
+  from the merchant, and could forward the rest to a cold address. It was set aside for #2886's
+  mechanism, which needs no key on the merchant's server and no merchant signature for each
+  payment.
 - **A receipt wallet held by the facilitator.** `payTo` is a key the facilitator derives from the
   merchant's payout address. One transaction lands the client's transfer, pays the merchant and
   pays the fee. The merchant needs no account and stock clients work. The merchant trusts the

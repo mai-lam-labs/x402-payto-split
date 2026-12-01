@@ -17,23 +17,92 @@
       "feeRecipient": "0x3333333333333333333333333333333333333333",
       "feeAmount": "10000",
       "assetTransferMethod": "eip3009",
-      "forwarder": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5"
+      "forwarder": "0x9Bb85A0bD4f3a6662ffC9CBBf16d57b3F293DC04"
     }
   },
   "commitment": {
-    "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-    "from": "0xe05fcC23807536bEe418f142D19fa0d21BB0cfF7",
-    "merchant": "0x2222222222222222222222222222222222222222",
-    "merchantValue": "5000000",
-    "feeReceiver": "0x3333333333333333333333333333333333333333",
-    "feeValue": "10000",
-    "validAfter": "1700000000",
-    "validBefore": "1700003600",
-    "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
-    "chainId": "8453",
-    "forwarder": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5"
+    "types": {
+      "EIP712Domain": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "type": "string"
+        },
+        {
+          "name": "chainId",
+          "type": "uint256"
+        },
+        {
+          "name": "verifyingContract",
+          "type": "address"
+        }
+      ],
+      "Split": [
+        {
+          "name": "asset",
+          "type": "address"
+        },
+        {
+          "name": "from",
+          "type": "address"
+        },
+        {
+          "name": "payTo",
+          "type": "address"
+        },
+        {
+          "name": "amount",
+          "type": "uint256"
+        },
+        {
+          "name": "feeRecipient",
+          "type": "address"
+        },
+        {
+          "name": "feeAmount",
+          "type": "uint256"
+        },
+        {
+          "name": "validAfter",
+          "type": "uint256"
+        },
+        {
+          "name": "validBefore",
+          "type": "uint256"
+        },
+        {
+          "name": "intentSalt",
+          "type": "bytes32"
+        }
+      ]
+    },
+    "primaryType": "Split",
+    "domain": {
+      "name": "ERC3009ForwarderSplit",
+      "version": "1",
+      "chainId": 8453,
+      "verifyingContract": "0x9Bb85A0bD4f3a6662ffC9CBBf16d57b3F293DC04"
+    },
+    "message": {
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "from": "0xe05fcC23807536bEe418f142D19fa0d21BB0cfF7",
+      "payTo": "0x2222222222222222222222222222222222222222",
+      "amount": "5010000",
+      "feeRecipient": "0x3333333333333333333333333333333333333333",
+      "feeAmount": "10000",
+      "validAfter": "1700000000",
+      "validBefore": "1700003600",
+      "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+    }
   },
-  "nonce": "0xaabb355e9196df621e9a538754ada142711d0445155aae37809e73186977eb8d",
+  "commitmentHashes": {
+    "domainSeparator": "0x2d8831eb0114c5d02d966fc8b50cff44d9909b9a2a2253ee18437d9b1728e402",
+    "structHash": "0x42c2fc2a18f00a36714da436dcfc715eca1993e924758ad5af3a77917c4d0a32"
+  },
+  "nonce": "0x92c2df762c86b7e72aa7902c5c7449642f5ef8eb6f8bcea2042063b9d40a9dd7",
   "typedData": {
     "domain": {
       "name": "USD Coin",
@@ -44,17 +113,17 @@
     "primaryType": "ReceiveWithAuthorization",
     "message": {
       "from": "0xe05fcC23807536bEe418f142D19fa0d21BB0cfF7",
-      "to": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5",
+      "to": "0x9Bb85A0bD4f3a6662ffC9CBBf16d57b3F293DC04",
       "value": "5010000",
       "validAfter": "1700000000",
       "validBefore": "1700003600",
-      "nonce": "0xaabb355e9196df621e9a538754ada142711d0445155aae37809e73186977eb8d"
+      "nonce": "0x92c2df762c86b7e72aa7902c5c7449642f5ef8eb6f8bcea2042063b9d40a9dd7"
     },
-    "digest": "0x5711470c7f280bc8fb369c71b64aa8bf9a9acfbd3962060b7e16ab44ed943a70",
-    "signature": "0x250ca3ab2cdcbb116d0168cd169b232b67a53d7e7e16c0694e55e52a2251a19b2166e1797affe69d125d5f0a5e1f78cbc52ce3d8797cac39f57ffd32bf5bbb331c"
+    "digest": "0x6e3a9d843f16fcb89bb7990f31b1c1b50d31818cb285db149eca170309c0acd1",
+    "signature": "0x347b7218d3a7b8b029b6f0961dced4e37b2aaba45aec0563f3a1250ae3d5194b7cc74ac424465491dc7192d8d8a41fec15c21bc4f78344c4639461b8f62b8b7a1b"
   },
   "assetTransferMethod": "eip3009",
-  "settlementCalldata": "0x8676e612000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000e05fcc23807536bee418f142d19fa0d21bb0cff7000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000004c4b4000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000006553f100000000000000000000000000000000000000000000000000000000006553ff100102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20000000000000000000000000000000000000000000000000000000000000001c250ca3ab2cdcbb116d0168cd169b232b67a53d7e7e16c0694e55e52a2251a19b2166e1797affe69d125d5f0a5e1f78cbc52ce3d8797cac39f57ffd32bf5bbb33",
+  "settlementCalldata": "0x8676e612000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000e05fcc23807536bee418f142d19fa0d21bb0cff7000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000004c725000000000000000000000000033333333333333333333333333333333333333330000000000000000000000000000000000000000000000000000000000002710000000000000000000000000000000000000000000000000000000006553f100000000000000000000000000000000000000000000000000000000006553ff100102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20000000000000000000000000000000000000000000000000000000000000001b347b7218d3a7b8b029b6f0961dced4e37b2aaba45aec0563f3a1250ae3d5194b7cc74ac424465491dc7192d8d8a41fec15c21bc4f78344c4639461b8f62b8b7a",
   "paymentPayload": {
     "x402Version": 2,
     "accepted": {
@@ -70,20 +139,20 @@
         "feeRecipient": "0x3333333333333333333333333333333333333333",
         "feeAmount": "10000",
         "assetTransferMethod": "eip3009",
-        "forwarder": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5"
+        "forwarder": "0x9Bb85A0bD4f3a6662ffC9CBBf16d57b3F293DC04"
       }
     },
     "payload": {
       "authorization": {
         "from": "0xe05fcC23807536bEe418f142D19fa0d21BB0cfF7",
-        "to": "0x8C3a926407dE14E179b435B4C07e8f4f8c064Bf5",
+        "to": "0x9Bb85A0bD4f3a6662ffC9CBBf16d57b3F293DC04",
         "value": "5010000",
         "validAfter": "1700000000",
         "validBefore": "1700003600",
-        "nonce": "0xaabb355e9196df621e9a538754ada142711d0445155aae37809e73186977eb8d",
+        "nonce": "0x92c2df762c86b7e72aa7902c5c7449642f5ef8eb6f8bcea2042063b9d40a9dd7",
         "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
       },
-      "signature": "0x250ca3ab2cdcbb116d0168cd169b232b67a53d7e7e16c0694e55e52a2251a19b2166e1797affe69d125d5f0a5e1f78cbc52ce3d8797cac39f57ffd32bf5bbb331c"
+      "signature": "0x347b7218d3a7b8b029b6f0961dced4e37b2aaba45aec0563f3a1250ae3d5194b7cc74ac424465491dc7192d8d8a41fec15c21bc4f78344c4639461b8f62b8b7a1b"
     }
   }
 }

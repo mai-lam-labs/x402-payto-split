@@ -484,7 +484,7 @@
       "invalidReason": "invalid_split_evm_intent_salt"
     },
     {
-      "name": "committed-token",
+      "name": "committed-asset",
       "base": "vrs",
       "changes": [
         {
@@ -538,7 +538,7 @@
       "invalidReason": "invalid_split_evm_nonce_mismatch"
     },
     {
-      "name": "committed-merchant",
+      "name": "committed-pay-to",
       "base": "vrs",
       "changes": [
         {
@@ -552,7 +552,7 @@
       "invalidReason": "invalid_split_evm_nonce_mismatch"
     },
     {
-      "name": "committed-merchant-amount",
+      "name": "committed-amount",
       "base": "vrs",
       "changes": [
         {
@@ -605,7 +605,7 @@
       "invalidReason": "invalid_split_evm_nonce_mismatch"
     },
     {
-      "name": "committed-fee-recipient-is-merchant",
+      "name": "committed-fee-recipient-is-pay-to",
       "base": "vrs",
       "changes": [
         {
@@ -764,7 +764,7 @@
             "payload",
             "signature"
           ],
-          "value": "0xb82eb1c416ea9d69332defbc4f21edc88fff467bcbe735345c0207d6fcb9c76428fb224b6deaffd3eb601c7cf35720145214555b32a39e9e5c9ddba2c6c729c91c"
+          "value": "0x6ffea23c93dcbe86118219e932d6c5d2d2d0ae3e15441c58537db10e38bfcdf130de78945a6199b908831178ca507281e819aab0aca92fd0ced29b313fd406741b"
         }
       ],
       "invalidReason": "invalid_split_evm_signature"
@@ -779,7 +779,7 @@
             "payload",
             "signature"
           ],
-          "value": "0xba2b1cd34069f76548d6506e306959dc5bc1403adb21c8af2ad50a71115194f7158dd770b3a677755274f7338d29d0f4e99e93db31f9d7ef79801de1ebf4fe5d1c"
+          "value": "0x2026d7f81be2a0ae01b1aba68b9b9fe412ea9138368aa3d949487ac7d6d68bd2684fe2666683ca330d389d85e829913d49cdbbaedaace333ad169a52a75babaa1b"
         }
       ],
       "invalidReason": "invalid_split_evm_signature"
@@ -809,7 +809,7 @@
             "payload",
             "signature"
           ],
-          "value": "0x250ca3ab2cdcbb116d0168cd169b232b67a53d7e7e16c0694e55e52a2251a19b2166e1797affe69d125d5f0a5e1f78cbc52ce3d8797cac39f57ffd32bf5bbb331c00"
+          "value": "0x347b7218d3a7b8b029b6f0961dced4e37b2aaba45aec0563f3a1250ae3d5194b7cc74ac424465491dc7192d8d8a41fec15c21bc4f78344c4639461b8f62b8b7a1b00"
         }
       ],
       "invalidReason": "invalid_split_evm_signature"

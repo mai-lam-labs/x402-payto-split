@@ -218,13 +218,13 @@ async function main(): Promise<void> {
   const events1 = await settledEvents();
   check(
     events1.length === 1 &&
-      events1[0].args.token === USDC &&
-      events1[0].args.merchant === MERCHANT &&
-      events1[0].args.feeReceiver === FEE_RECIPIENT &&
+      events1[0].args.asset === USDC &&
+      events1[0].args.payTo === MERCHANT &&
+      events1[0].args.feeRecipient === FEE_RECIPIENT &&
       events1[0].args.from === payer.address &&
       events1[0].args.nonce === paid1.payload.payload.authorization.nonce &&
-      events1[0].args.merchantValue === PRICE &&
-      events1[0].args.feeValue === FEE,
+      events1[0].args.amount === PRICE + FEE &&
+      events1[0].args.feeAmount === FEE,
     "forwarder emitted the expected Settled event",
   );
   const tx1 = await publicClient.getTransaction({ hash: events1[0].transactionHash });
@@ -352,12 +352,12 @@ async function main(): Promise<void> {
       to: forwarder,
       data: encodeSplitSettlement(
         {
-          token: USDC,
+          asset: USDC,
           from: auth.from,
-          merchant: MERCHANT,
-          merchantValue: PRICE,
-          feeReceiver: FEE_RECIPIENT,
-          feeValue: FEE,
+          payTo: MERCHANT,
+          amount: PRICE + FEE,
+          feeRecipient: FEE_RECIPIENT,
+          feeAmount: FEE,
           validAfter: BigInt(auth.validAfter),
           validBefore: BigInt(auth.validBefore),
           intentSalt: auth.intentSalt,
@@ -580,7 +580,7 @@ async function main(): Promise<void> {
   const events8 = await settledEvents();
   const last8 = events8[events8.length - 1];
   check(
-    last8.args.feeReceiver === submitterAddress &&
+    last8.args.feeRecipient === submitterAddress &&
       last8.args.nonce === paid8.payload.payload.authorization.nonce,
     "Settled names the address that was paid, not the zero address",
   );
@@ -611,12 +611,12 @@ async function main(): Promise<void> {
       to: forwarder,
       data: encodeSplitSettlement(
         {
-          token: USDC,
+          asset: USDC,
           from: openAuth.from,
-          merchant: MERCHANT,
-          merchantValue: PRICE,
-          feeReceiver: ZERO_ADDRESS,
-          feeValue: FEE,
+          payTo: MERCHANT,
+          amount: PRICE + FEE,
+          feeRecipient: ZERO_ADDRESS,
+          feeAmount: FEE,
           validAfter: BigInt(openAuth.validAfter),
           validBefore: BigInt(openAuth.validBefore),
           intentSalt: openAuth.intentSalt,

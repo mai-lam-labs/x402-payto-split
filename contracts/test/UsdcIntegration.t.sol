@@ -91,8 +91,9 @@ contract UsdcIntegrationTest {
     );
 
     uint256 private constant _PAYER_KEY = 0xA11CE;
-    uint256 private constant _MERCHANT_VALUE = 5_000_000;
-    uint256 private constant _FEE_VALUE = 10_000;
+    uint256 private constant _MERCHANT_AMOUNT = 5_000_000;
+    uint256 private constant _FEE_AMOUNT = 10_000;
+    uint256 private constant _AMOUNT = _MERCHANT_AMOUNT + _FEE_AMOUNT;
     uint256 private constant _VALID_AFTER = 900;
     uint256 private constant _VALID_BEFORE = 2_000;
 
@@ -100,7 +101,7 @@ contract UsdcIntegrationTest {
     IUsdcFiatToken private usdc;
     address private payer;
     address private merchant;
-    address private feeReceiver;
+    address private feeRecipient;
 
     function setUp() public {
         vm.chainId(31337);
@@ -111,7 +112,7 @@ contract UsdcIntegrationTest {
         forwarder = new ERC3009ForwarderSplit();
         payer = vm.addr(_PAYER_KEY);
         merchant = address(0xBEEF);
-        feeReceiver = address(0xFEE);
+        feeRecipient = address(0xFEE);
         _assertTrue(usdc.mint(payer, 100_000_000), "USDC mint failed");
     }
 
@@ -125,9 +126,9 @@ contract UsdcIntegrationTest {
                 _USDC,
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 salt
@@ -152,16 +153,16 @@ contract UsdcIntegrationTest {
             bytes31(hex"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
         );
         wallet.approve(digest, arbitrarySignature);
-        _assertTrue(usdc.mint(address(wallet), _MERCHANT_VALUE + _FEE_VALUE), "wallet mint failed");
+        _assertTrue(usdc.mint(address(wallet), _AMOUNT), "wallet mint failed");
 
         forwarder.settle(
             IERC3009ForwarderSplit.Split(
                 _USDC,
                 address(wallet),
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 salt
@@ -181,7 +182,7 @@ contract UsdcIntegrationTest {
         bytes32 salt = keccak256("real-usdc-invalid-1271");
         bytes32 nonce = _nonce(address(wallet), salt);
         bytes memory unapprovedSignature = hex"0102030405";
-        _assertTrue(usdc.mint(address(wallet), _MERCHANT_VALUE + _FEE_VALUE), "wallet mint failed");
+        _assertTrue(usdc.mint(address(wallet), _AMOUNT), "wallet mint failed");
 
         (bool success,) = address(forwarder)
             .call(
@@ -195,9 +196,9 @@ contract UsdcIntegrationTest {
                         _USDC,
                         address(wallet),
                         merchant,
-                        _MERCHANT_VALUE,
-                        feeReceiver,
-                        _FEE_VALUE,
+                        _AMOUNT,
+                        feeRecipient,
+                        _FEE_AMOUNT,
                         _VALID_AFTER,
                         _VALID_BEFORE,
                         salt
@@ -210,7 +211,7 @@ contract UsdcIntegrationTest {
         _assertTrue(
             !usdc.authorizationState(address(wallet), nonce), "failed authorization consumed"
         );
-        _assertEq(usdc.balanceOf(address(wallet)), _MERCHANT_VALUE + _FEE_VALUE, "wallet debited");
+        _assertEq(usdc.balanceOf(address(wallet)), _AMOUNT, "wallet debited");
     }
 
     function testRealUsdcRawAuthorizationCannotBypassForwarder() public {
@@ -223,7 +224,7 @@ contract UsdcIntegrationTest {
                 IUsdcFiatToken.receiveWithAuthorization.selector,
                 payer,
                 address(forwarder),
-                _MERCHANT_VALUE + _FEE_VALUE,
+                _AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 nonce,
@@ -245,8 +246,8 @@ contract UsdcIntegrationTest {
                 _USDC,
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
+                _MERCHANT_AMOUNT,
+                feeRecipient,
                 0,
                 _VALID_AFTER,
                 _VALID_BEFORE,
@@ -258,7 +259,7 @@ contract UsdcIntegrationTest {
                 _RECEIVE_WITH_AUTHORIZATION_TYPEHASH,
                 payer,
                 address(forwarder),
-                _MERCHANT_VALUE,
+                _MERCHANT_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 nonce
@@ -273,8 +274,8 @@ contract UsdcIntegrationTest {
                 _USDC,
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
+                _MERCHANT_AMOUNT,
+                feeRecipient,
                 0,
                 _VALID_AFTER,
                 _VALID_BEFORE,
@@ -283,10 +284,10 @@ contract UsdcIntegrationTest {
             abi.encodePacked(r, s, v)
         );
 
-        _assertEq(usdc.balanceOf(merchant), _MERCHANT_VALUE, "merchant USDC balance");
-        _assertEq(usdc.balanceOf(feeReceiver), 0, "fee USDC balance");
+        _assertEq(usdc.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant USDC balance");
+        _assertEq(usdc.balanceOf(feeRecipient), 0, "fee USDC balance");
         _assertEq(usdc.balanceOf(address(forwarder)), 0, "forwarder retained USDC");
-        _assertEq(usdc.balanceOf(payer), 100_000_000 - _MERCHANT_VALUE, "payer USDC balance");
+        _assertEq(usdc.balanceOf(payer), 100_000_000 - _MERCHANT_AMOUNT, "payer USDC balance");
         _assertTrue(usdc.authorizationState(payer, nonce), "authorization not consumed");
     }
 
@@ -308,8 +309,8 @@ contract UsdcIntegrationTest {
         usdc = IUsdcFiatToken(_USDC);
     }
 
-    /// @dev With a zero fee receiver the real token pays the fee to whoever calls `settle`.
-    function testRealUsdcZeroFeeReceiverPaysTheCaller() public {
+    /// @dev With a zero fee recipient the real token pays the fee to whoever calls `settle`.
+    function testRealUsdcZeroFeeRecipientPaysTheCaller() public {
         address submitter = address(0x5B17);
         bytes32 salt = keccak256("real-usdc-submitter");
         bytes32 nonce = forwarder.computeNonce(
@@ -317,9 +318,9 @@ contract UsdcIntegrationTest {
                 _USDC,
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
+                _AMOUNT,
                 address(0),
-                _FEE_VALUE,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 salt
@@ -333,9 +334,9 @@ contract UsdcIntegrationTest {
                 _USDC,
                 payer,
                 merchant,
-                _MERCHANT_VALUE,
+                _AMOUNT,
                 address(0),
-                _FEE_VALUE,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 salt
@@ -345,9 +346,9 @@ contract UsdcIntegrationTest {
             s
         );
 
-        _assertEq(usdc.balanceOf(merchant), _MERCHANT_VALUE, "merchant USDC balance");
-        _assertEq(usdc.balanceOf(submitter), _FEE_VALUE, "submitter USDC balance");
-        _assertEq(usdc.balanceOf(feeReceiver), 0, "fee receiver USDC balance");
+        _assertEq(usdc.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant USDC balance");
+        _assertEq(usdc.balanceOf(submitter), _FEE_AMOUNT, "submitter USDC balance");
+        _assertEq(usdc.balanceOf(feeRecipient), 0, "fee recipient USDC balance");
         _assertEq(usdc.balanceOf(address(forwarder)), 0, "forwarder retained USDC");
         _assertTrue(usdc.authorizationState(payer, nonce), "authorization not consumed");
     }
@@ -382,9 +383,9 @@ contract UsdcIntegrationTest {
                 _USDC,
                 from,
                 merchant,
-                _MERCHANT_VALUE,
-                feeReceiver,
-                _FEE_VALUE,
+                _AMOUNT,
+                feeRecipient,
+                _FEE_AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 salt
@@ -398,7 +399,7 @@ contract UsdcIntegrationTest {
                 _RECEIVE_WITH_AUTHORIZATION_TYPEHASH,
                 from,
                 address(forwarder),
-                _MERCHANT_VALUE + _FEE_VALUE,
+                _AMOUNT,
                 _VALID_AFTER,
                 _VALID_BEFORE,
                 nonce
@@ -408,8 +409,8 @@ contract UsdcIntegrationTest {
     }
 
     function _assertBalances() private view {
-        _assertEq(usdc.balanceOf(merchant), _MERCHANT_VALUE, "merchant USDC balance");
-        _assertEq(usdc.balanceOf(feeReceiver), _FEE_VALUE, "fee USDC balance");
+        _assertEq(usdc.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant USDC balance");
+        _assertEq(usdc.balanceOf(feeRecipient), _FEE_AMOUNT, "fee USDC balance");
         _assertEq(usdc.balanceOf(address(forwarder)), 0, "forwarder retained USDC");
     }
 
