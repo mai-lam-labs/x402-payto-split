@@ -23,13 +23,10 @@ Not repeated for the current state: a run from a copy with no caches.
       adds them under `specs/schemes/split/` in one signed commit on current upstream.
 - [x] The fork's branch `feat/payto-split` is that commit plus one signed commit with the SDK
       implementation. This repository pins it.
-- [x] The specification PR is open as a draft:
+- [x] The specification PR is
       [x402 PR #4532](https://github.com/x402-foundation/x402/pull/4532), linked from #937 and
-      #2886.
-- [ ] Bring #4532 up to date with the EIP-712 commitment: amend its specification commit, rebase
-      `feat/payto-split` onto it, sign both, and update the PR description, which cites v0.1.0.
-- [ ] Take #4532 out of draft after review. The author of #2886 offered to close it in #4532's
-      favour.
+      #2886. Its commit carries the EIP-712 commitment, its description cites v0.2.0, and it is
+      ready for review. The author of #2886 offered to close it in #4532's favour.
 - [ ] Where the forwarder lives is for the maintainers to decide: this repository, referenced by
       address as `auth-capture` references its escrow, or upstream's contract tree with the
       implementation PR.
@@ -106,12 +103,11 @@ Deliberate for a reference implementation:
 
 ## Deployment
 
-- [x] Release [v0.1.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.1.0)
+- [x] Release [v0.2.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.2.0)
       publishes the deployment files, ABI, runtime code, solc standard JSON input, vectors and
       specification, with attested build provenance. It is a pre-release, and GitHub does not
-      make pre-releases immutable, so it has no release attestation yet. It predates the EIP-712
-      commitment, so its address and vectors are superseded.
-- [ ] Publish v0.2.0, with the EIP-712 commitment, as a pre-release.
+      make pre-releases immutable, so it has no release attestation yet. It supersedes v0.1.0,
+      which predates the EIP-712 commitment.
 - [ ] The release notes of a pre-release list `gh release verify` and `gh release verify-asset`,
       which pass only once a release is immutable. Leave them out of pre-release notes.
 - [ ] A networked, explicit Make target that checks the factory and the forwarder's runtime code
