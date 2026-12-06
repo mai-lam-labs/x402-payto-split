@@ -54,7 +54,7 @@ change:
 Everything above is implemented and passes `make check`. Nothing is audited, the forwarder
 address is provisional, and the specification is a draft, proposed upstream in
 [x402 PR #4532](https://github.com/x402-foundation/x402/pull/4532). Release
-[v0.2.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.2.0) is a pre-release
+[v0.3.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.3.0) is a pre-release
 of the forwarder's deployment files, with attested build provenance. A facilitator publishes a
 suggested fee schedule in `/supported`, and the reference resource server prices from it. A quote
 for one particular payment is outside the scheme. [`TODO.md`](TODO.md) lists the remaining work,

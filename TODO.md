@@ -5,7 +5,7 @@ the source and the tests, not proof.
 
 ## Verified
 
-Both commands run offline in the pinned container, last on 2026-12-01, and the CI workflow runs
+Both commands run offline in the pinned container, last on 2026-12-03, and the CI workflow runs
 them on every push:
 
 - `make check` exits 0: tool and vendor checksums; formatting; deployment and vector staleness;
@@ -52,10 +52,15 @@ Not repeated for the current state: a run from a copy with no caches.
 
 ## Reference forwarder
 
-- [ ] Fuzz and property tests for the independence of commitment fields, the arithmetic and the
-      guards.
-- [ ] Stateful invariants: no successful settlement retains a balance, and no failed settlement
-      consumes an authorization.
+- [x] The forwarder refuses an authorization the token reports as used or canceled before it
+      collects, so a token that returns on a used authorization instead of reverting cannot have
+      a balance at the forwarder paid out
+      ([#3](https://github.com/mai-lam-labs/x402-payto-split/issues/3)). The Forge suite covers
+      such a token, the deployed PYUSD runtime, and every shape of answer to `authorizationState`.
+- [x] Invariants over every starting state, enumerated for USDC and PYUSD: the forwarder's balance
+      never changes, an authorization settles only once and only when unused and in its window,
+      a success moves exactly the committed amounts, and a failure moves nothing and leaves the
+      authorization as it was (`contracts/test/SettlementStates.t.sol`).
 - [ ] An independent security review before any address is presented as final. The provisional
       build must not be deployed as final infrastructure.
 - [ ] Gas is measured on a local chain only (`make gas`, [`DESIGN.md`](DESIGN.md#gas)). Measure one
@@ -103,18 +108,18 @@ Deliberate for a reference implementation:
 
 ## Deployment
 
-- [x] Release [v0.2.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.2.0)
+- [x] Release [v0.3.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.3.0)
       publishes the deployment files, ABI, runtime code, solc standard JSON input, vectors and
-      specification, with attested build provenance. It is a pre-release, and GitHub does not
-      make pre-releases immutable, so it has no release attestation yet. It supersedes v0.1.0,
-      which predates the EIP-712 commitment.
-- [ ] The release notes of a pre-release list `gh release verify` and `gh release verify-asset`,
-      which pass only once a release is immutable. Leave them out of pre-release notes.
+      specification, with attested build provenance. It is an immutable pre-release with a
+      release attestation, as v0.2.0 is. It supersedes v0.2.0, whose forwarder does not check
+      `authorizationState` before collecting, and v0.1.0, which predates the EIP-712 commitment
+      and immutable releases.
 - [ ] A networked, explicit Make target that checks the factory and the forwarder's runtime code
       on a given RPC endpoint, without host tools or secrets.
 - [ ] The supported chains, with the deterministic deployment proxy confirmed on each.
-- [ ] The supported assets, the provenance of their token code, and the asset transfer
-      methods each permits.
+- [x] On Ethereum: USDC, PYUSD, USDP and USDG, with the provenance of their token code and the
+      asset transfer methods each permits, in [`DESIGN.md`](DESIGN.md#token-compatibility).
+- [ ] The supported assets on every other supported chain.
 - [ ] After review: deploy first to a test network, verify source and bytecode on explorers, and
       publish the deployment transactions.
 

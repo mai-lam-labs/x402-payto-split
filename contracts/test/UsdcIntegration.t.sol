@@ -15,6 +15,8 @@ interface VmUsdc {
     function parseBytes(string calldata stringifiedValue) external pure returns (bytes memory value);
     function etch(address target, bytes calldata newRuntimeBytecode) external;
     function store(address target, bytes32 slot, bytes32 value) external;
+    function expectRevert(bytes4 revertData) external;
+    function expectCall(address callee, bytes calldata data, uint64 count) external;
 }
 
 interface IUsdcFiatToken {
@@ -38,6 +40,8 @@ interface IUsdcFiatToken {
     function balanceOf(address account) external view returns (uint256);
     function authorizationState(address authorizer, bytes32 nonce) external view returns (bool);
     function DOMAIN_SEPARATOR() external view returns (bytes32);
+    function cancelAuthorization(address authorizer, bytes32 nonce, uint8 v, bytes32 r, bytes32 s)
+        external;
 
     function receiveWithAuthorization(
         address from,
@@ -89,6 +93,8 @@ contract UsdcIntegrationTest {
     bytes32 private constant _RECEIVE_WITH_AUTHORIZATION_TYPEHASH = keccak256(
         "ReceiveWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)"
     );
+    bytes32 private constant _CANCEL_AUTHORIZATION_TYPEHASH =
+        keccak256("CancelAuthorization(address authorizer,bytes32 nonce)");
 
     uint256 private constant _PAYER_KEY = 0xA11CE;
     uint256 private constant _MERCHANT_AMOUNT = 5_000_000;
@@ -140,6 +146,47 @@ contract UsdcIntegrationTest {
 
         _assertBalances();
         _assertTrue(usdc.authorizationState(payer, nonce), "authorization not consumed");
+    }
+
+    /// @dev USDC itself reverts on a used authorization. The forwarder refuses it first.
+    function testRealUsdcReplayIsRefusedByTheForwarder() public {
+        bytes32 salt = keccak256("real-usdc-replay");
+        IERC3009ForwarderSplit.Split memory split = _split(payer, salt);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(_PAYER_KEY, _digest(payer, _nonce(payer, salt)));
+        forwarder.settle(split, v, r, s);
+
+        vm.expectCall(_USDC, abi.encodePacked(IUsdcFiatToken.receiveWithAuthorization.selector), 0);
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
+        forwarder.settle(split, v, r, s);
+
+        _assertBalances();
+        _assertEq(usdc.balanceOf(payer), 100_000_000 - _AMOUNT, "payer USDC balance");
+    }
+
+    /// @dev An authorization the payer canceled at USDC is refused before collection.
+    function testRealUsdcCanceledAuthorizationIsRefused() public {
+        bytes32 salt = keccak256("real-usdc-canceled");
+        bytes32 nonce = _nonce(payer, salt);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(_PAYER_KEY, _digest(payer, nonce));
+        (uint8 cv, bytes32 cr, bytes32 cs) = vm.sign(
+            _PAYER_KEY,
+            keccak256(
+                abi.encodePacked(
+                    "\x19\x01",
+                    usdc.DOMAIN_SEPARATOR(),
+                    keccak256(abi.encode(_CANCEL_AUTHORIZATION_TYPEHASH, payer, nonce))
+                )
+            )
+        );
+        usdc.cancelAuthorization(payer, nonce, cv, cr, cs);
+        _assertTrue(usdc.authorizationState(payer, nonce), "authorization not canceled");
+
+        vm.expectCall(_USDC, abi.encodePacked(IUsdcFiatToken.receiveWithAuthorization.selector), 0);
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
+        forwarder.settle(_split(payer, salt), v, r, s);
+
+        _assertEq(usdc.balanceOf(payer), 100_000_000, "payer USDC balance");
+        _assertEq(usdc.balanceOf(merchant), 0, "merchant USDC balance");
     }
 
     function testRealUsdcAcceptsArbitraryERC1271SignatureBytes() public {
@@ -378,18 +425,24 @@ contract UsdcIntegrationTest {
     }
 
     function _nonce(address from, bytes32 salt) private view returns (bytes32) {
-        return forwarder.computeNonce(
-            IERC3009ForwarderSplit.Split(
-                _USDC,
-                from,
-                merchant,
-                _AMOUNT,
-                feeRecipient,
-                _FEE_AMOUNT,
-                _VALID_AFTER,
-                _VALID_BEFORE,
-                salt
-            )
+        return forwarder.computeNonce(_split(from, salt));
+    }
+
+    function _split(address from, bytes32 salt)
+        private
+        view
+        returns (IERC3009ForwarderSplit.Split memory)
+    {
+        return IERC3009ForwarderSplit.Split(
+            _USDC,
+            from,
+            merchant,
+            _AMOUNT,
+            feeRecipient,
+            _FEE_AMOUNT,
+            _VALID_AFTER,
+            _VALID_BEFORE,
+            salt
         );
     }
 

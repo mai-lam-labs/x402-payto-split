@@ -13,6 +13,9 @@ interface Vm {
     function chainId(uint256 newChainId) external;
     function expectRevert(bytes4 revertData) external;
     function expectRevert(bytes calldata revertData) external;
+    function expectCall(address callee, bytes calldata data, uint64 count) external;
+    function snapshotState() external returns (uint256 snapshotId);
+    function revertToState(uint256 snapshotId) external returns (bool success);
     function expectEmit(
         bool checkTopic1,
         bool checkTopic2,
@@ -77,6 +80,9 @@ contract MockERC3009Token {
     bool public reentryAttempted;
     bool public reentrySucceeded;
     bytes4 public reentryRevertSelector;
+    bool public returnsOnUsedAuthorization;
+
+    event AuthorizationAlreadyUsed(address indexed authorizer, bytes32 indexed nonce);
 
     error CallerNotPayee();
     error AuthorizationNotYetValid();
@@ -105,6 +111,19 @@ contract MockERC3009Token {
 
     function setFailRecipient(address recipient, bool fail) external {
         failRecipient[recipient] = fail;
+    }
+
+    /// @dev With `enabled` true, `receiveWithAuthorization` presented with a used authorization
+    ///      emits `AuthorizationAlreadyUsed` and returns without moving anything, as PYUSD, USDP
+    ///      and USDG do. With it false the call reverts, as USDC does.
+    function setReturnsOnUsedAuthorization(bool enabled) external {
+        returnsOnUsedAuthorization = enabled;
+    }
+
+    /// @dev Marks an authorization canceled. A real token checks the authorizer's signature; this
+    ///      one only records the result, which is all `authorizationState` reports.
+    function cancelAuthorization(address authorizer, bytes32 nonce) external {
+        authorizationState[authorizer][nonce] = true;
     }
 
     /// @dev Makes the next `receiveWithAuthorization` call out once. With `afterConsuming` false
@@ -138,6 +157,7 @@ contract MockERC3009Token {
         bytes32 s
     ) external {
         bytes32 digest = _prepareAuthorization(from, to, value, validAfter, validBefore, nonce);
+        if (_returnOnUsedAuthorization(from, nonce)) return;
         _tryReentry(false);
         if (ecrecover(digest, v, r, s) != from) revert InvalidSignature();
         _useAuthorization(from, to, value, nonce);
@@ -153,6 +173,7 @@ contract MockERC3009Token {
         bytes calldata signature
     ) external {
         bytes32 digest = _prepareAuthorization(from, to, value, validAfter, validBefore, nonce);
+        if (_returnOnUsedAuthorization(from, nonce)) return;
         _tryReentry(false);
 
         bool valid;
@@ -188,8 +209,16 @@ contract MockERC3009Token {
         if (msg.sender != to) revert CallerNotPayee();
         if (block.timestamp <= validAfter) revert AuthorizationNotYetValid();
         if (block.timestamp >= validBefore) revert AuthorizationExpired();
-        if (authorizationState[from][nonce]) revert AuthorizationUsed();
         return _authorizationDigest(from, to, value, validAfter, validBefore, nonce);
+    }
+
+    /// @dev Checked after the caller and the time window and before the signature, in the order
+    ///      the Paxos tokens use.
+    function _returnOnUsedAuthorization(address from, bytes32 nonce) private returns (bool) {
+        if (!authorizationState[from][nonce]) return false;
+        if (!returnsOnUsedAuthorization) revert AuthorizationUsed();
+        emit AuthorizationAlreadyUsed(from, nonce);
+        return true;
     }
 
     function _authorizationDigest(
@@ -239,14 +268,16 @@ contract MockERC3009Token {
     }
 }
 
-/// @dev A token whose `transfer` answers with whatever bytes the test sets, or reverts with them.
-///      It moves balances either way, so an accepted answer can be told from a refused one by the
-///      balances alone. Its `receiveWithAuthorization` checks nothing: these tests are about what
-///      the forwarder makes of the answer to `transfer`.
+/// @dev A token whose `transfer` and `authorizationState` answer with whatever bytes the test sets,
+///      or revert with them. `transfer` moves balances either way, so an accepted answer can be
+///      told from a refused one by the balances alone. Its `receiveWithAuthorization` checks
+///      nothing: these tests are about what the forwarder makes of the token's answers.
 contract ReturnDataToken {
     mapping(address account => uint256 value) public balanceOf;
     bytes private _response;
     bool private _reverts;
+    bytes private _authorizationStateResponse = abi.encode(false);
+    bool private _authorizationStateReverts;
     uint256 private _shortfall;
 
     function mint(address to, uint256 value) external {
@@ -262,6 +293,20 @@ contract ReturnDataToken {
     function setTransferResponse(bytes calldata response, bool reverts) external {
         _response = response;
         _reverts = reverts;
+    }
+
+    function setAuthorizationStateResponse(bytes calldata response, bool reverts) external {
+        _authorizationStateResponse = response;
+        _authorizationStateReverts = reverts;
+    }
+
+    function authorizationState(address, bytes32) external view {
+        bytes memory response = _authorizationStateResponse;
+        bool reverts = _authorizationStateReverts;
+        assembly ("memory-safe") {
+            if reverts { revert(add(response, 0x20), mload(response)) }
+            return(add(response, 0x20), mload(response))
+        }
     }
 
     function receiveWithAuthorization(
@@ -292,6 +337,27 @@ contract ReturnDataToken {
     }
 }
 
+/// @dev A token with ERC-3009 `receiveWithAuthorization` but without `authorizationState`, which
+///      ERC-3009 also requires. Its other functions succeed and move nothing, so a settlement with
+///      it would succeed if the forwarder did not ask for the authorization's state.
+contract TokenWithoutAuthorizationState {
+    function receiveWithAuthorization(
+        address,
+        address,
+        uint256,
+        uint256,
+        uint256,
+        bytes32,
+        uint8,
+        bytes32,
+        bytes32
+    ) external { }
+
+    function transfer(address, uint256) external pure returns (bool) {
+        return true;
+    }
+}
+
 contract ERC3009ForwarderSplitTest {
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -303,6 +369,14 @@ contract ERC3009ForwarderSplitTest {
     uint256 private constant _VALID_AFTER = 900;
     uint256 private constant _VALID_BEFORE = 2_000;
     bytes32 private constant _SALT = keccak256("intent-1");
+    bytes4 private constant _RECEIVE_VRS_SELECTOR = bytes4(
+        keccak256(
+            "receiveWithAuthorization(address,address,uint256,uint256,uint256,bytes32,uint8,bytes32,bytes32)"
+        )
+    );
+    bytes4 private constant _RECEIVE_BYTES_SELECTOR = bytes4(
+        keccak256("receiveWithAuthorization(address,address,uint256,uint256,uint256,bytes32,bytes)")
+    );
     bytes4 private constant _SETTLE_VRS_SELECTOR = bytes4(
         keccak256(
             "settle((address,address,address,uint256,address,uint256,uint256,uint256,bytes32),uint8,bytes32,bytes32)"
@@ -324,6 +398,7 @@ contract ERC3009ForwarderSplitTest {
         uint256 amount,
         uint256 feeAmount
     );
+    event AuthorizationAlreadyUsed(address indexed authorizer, bytes32 indexed nonce);
 
     function setUp() public {
         vm.chainId(31337);
@@ -495,12 +570,15 @@ contract ERC3009ForwarderSplitTest {
         _assertTrue(!token.authorizationState(payer, nonce), "raw call consumed authorization");
     }
 
+    /// @dev The forwarder refuses a used authorization before the token is asked to collect it.
     function testReplayReverts() public {
         (uint8 v, bytes32 r, bytes32 s,) = _signDefault();
         _settleDefault(v, r, s);
 
-        vm.expectRevert(MockERC3009Token.AuthorizationUsed.selector);
+        vm.expectCall(address(token), abi.encodePacked(_RECEIVE_VRS_SELECTOR), 0);
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
         _settleDefault(v, r, s);
+        _assertSettledOnce();
     }
 
     /// @dev A second, separately signed settlement attempted from inside a token hook is refused
@@ -563,8 +641,8 @@ contract ERC3009ForwarderSplitTest {
         (uint8 v, bytes32 r, bytes32 s,) = _signDefault();
         _settleDefault(v, r, s);
 
-        // A replay reverts inside the token, after the guard was taken.
-        vm.expectRevert(MockERC3009Token.AuthorizationUsed.selector);
+        // A replay is refused by the forwarder, after the guard was taken.
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
         _settleDefault(v, r, s);
 
         (bytes memory nextCall,) = _settleCall(keccak256("intent-3"));
@@ -686,7 +764,7 @@ contract ERC3009ForwarderSplitTest {
         );
         _assertEq(token.balanceOf(first), _FEE_AMOUNT, "first caller balance");
 
-        vm.expectRevert(MockERC3009Token.AuthorizationUsed.selector);
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
         vm.prank(second);
         forwarder.settle(
             IERC3009ForwarderSplit.Split(
@@ -1002,6 +1080,170 @@ contract ERC3009ForwarderSplitTest {
         _assertEq(address(deployed), expected, "CREATE2 address");
     }
 
+    // --- Authorizations the token reports as used or canceled --------------------------------
+
+    /// @dev The test token's returning mode behaves as the Paxos tokens do: presented with a used
+    ///      authorization, `receiveWithAuthorization` emits `AuthorizationAlreadyUsed`, moves
+    ///      nothing and returns. The tests after this one rely on it.
+    function testReturningTokenMovesNothingForAUsedAuthorization() public {
+        token.setReturnsOnUsedAuthorization(true);
+        (uint8 v, bytes32 r, bytes32 s, bytes32 nonce) = _signDefault();
+        _settleDefault(v, r, s);
+        token.mint(address(forwarder), _AMOUNT);
+
+        vm.expectEmit(true, true, false, true, address(token));
+        emit AuthorizationAlreadyUsed(payer, nonce);
+        vm.prank(address(forwarder));
+        token.receiveWithAuthorization(
+            payer, address(forwarder), _AMOUNT, _VALID_AFTER, _VALID_BEFORE, nonce, v, r, s
+        );
+
+        _assertEq(token.balanceOf(payer), 10_000_000 - _AMOUNT, "payer balance");
+        _assertEq(token.balanceOf(address(forwarder)), _AMOUNT, "forwarder balance");
+    }
+
+    /// @dev With a token that returns on a used authorization, a repeated settlement is refused
+    ///      through either overload.
+    function testReplayRevertsWithATokenThatReturnsOnAUsedAuthorization() public {
+        token.setReturnsOnUsedAuthorization(true);
+        (uint8 v, bytes32 r, bytes32 s,) = _signDefault();
+        _settleDefault(v, r, s);
+
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
+        _settleDefault(v, r, s);
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
+        forwarder.settle(_defaultSplit(), abi.encodePacked(r, s, v));
+
+        _assertSettledOnce();
+    }
+
+    /// @dev The same with a balance held by the forwarder. Without the check, each repeat would
+    ///      pay `amount` out of that balance, to the merchant and the fee recipient the repeated
+    ///      call names, until it ran out.
+    function testReplayWithATokenThatReturnsOnAUsedAuthorizationLeavesAHeldBalance() public {
+        token.setReturnsOnUsedAuthorization(true);
+        token.mint(address(forwarder), 2 * _AMOUNT);
+        (uint8 v, bytes32 r, bytes32 s,) = _signDefault();
+        _settleDefault(v, r, s);
+
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
+        _settleDefault(v, r, s);
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
+        forwarder.settle(_defaultSplit(), abi.encodePacked(r, s, v));
+
+        _assertEq(token.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant balance");
+        _assertEq(token.balanceOf(feeRecipient), _FEE_AMOUNT, "fee balance");
+        _assertEq(token.balanceOf(address(forwarder)), 2 * _AMOUNT, "forwarder balance");
+        _assertEq(token.balanceOf(payer), 10_000_000 - _AMOUNT, "payer balance");
+    }
+
+    /// @dev An authorization canceled at the token is refused before the token is asked to
+    ///      collect it, through either overload.
+    function testCanceledAuthorizationIsRefusedBeforeCollection() public {
+        (uint8 v, bytes32 r, bytes32 s, bytes32 nonce) = _signDefault();
+        token.cancelAuthorization(payer, nonce);
+
+        vm.expectCall(address(token), abi.encodePacked(_RECEIVE_VRS_SELECTOR), 0);
+        vm.expectCall(address(token), abi.encodePacked(_RECEIVE_BYTES_SELECTOR), 0);
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
+        _settleDefault(v, r, s);
+        vm.expectRevert(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector);
+        forwarder.settle(_defaultSplit(), abi.encodePacked(r, s, v));
+
+        _assertEq(token.balanceOf(payer), 10_000_000, "payer balance changed");
+        _assertEq(token.balanceOf(merchant), 0, "merchant balance changed");
+        _assertEq(token.balanceOf(feeRecipient), 0, "fee balance changed");
+    }
+
+    // --- What the forwarder makes of a token's answer to `authorizationState` -----------------
+
+    /// @dev The answer is decoded as a boolean. Data after a first word of zero is ignored, as
+    ///      Solidity's decoder ignores it.
+    function testAuthorizationStateFalseFollowedByMoreDataIsAccepted() public {
+        ReturnDataToken answering = _answeringToken(abi.encode(uint256(0), uint256(1)), false);
+
+        forwarder.settle(_returnDataSplit(answering), 27, bytes32(0), bytes32(0));
+
+        _assertEq(answering.balanceOf(merchant), _MERCHANT_AMOUNT, "merchant balance");
+        _assertEq(answering.balanceOf(feeRecipient), _FEE_AMOUNT, "fee balance");
+    }
+
+    function testAuthorizationStateTrueIsRefused() public {
+        _assertAuthorizationStateRefused(
+            abi.encode(true),
+            false,
+            abi.encodeWithSelector(ERC3009ForwarderSplit.AuthorizationUsedOrCanceled.selector)
+        );
+    }
+
+    /// @dev An answer that is not an ABI-encoded boolean reverts the settlement without data.
+    function testAuthorizationStateReturningNothingIsRefused() public {
+        _assertAuthorizationStateRefused(hex"", false, hex"");
+    }
+
+    function testAuthorizationStateReturningAShortValueIsRefused() public {
+        _assertAuthorizationStateRefused(hex"00", false, hex"");
+        _assertAuthorizationStateRefused(hex"01", false, hex"");
+        _assertAuthorizationStateRefused(
+            hex"00000000000000000000000000000000000000000000000000000000000000", false, hex""
+        );
+    }
+
+    function testAuthorizationStateReturningAWordOtherThanZeroOrOneIsRefused() public {
+        _assertAuthorizationStateRefused(abi.encode(uint256(2)), false, hex"");
+        _assertAuthorizationStateRefused(abi.encode(type(uint256).max), false, hex"");
+        // The byte 0x01 at the wrong end of the word.
+        _assertAuthorizationStateRefused(abi.encodePacked(bytes1(0x01), bytes31(0)), false, hex"");
+    }
+
+    /// @dev An `authorizationState` that reverts reverts the settlement with the same data.
+    function testRevertingAuthorizationStateIsRefused() public {
+        _assertAuthorizationStateRefused(hex"", true, hex"");
+        bytes memory reason = abi.encodeWithSignature("Error(string)", "no");
+        _assertAuthorizationStateRefused(reason, true, reason);
+        // Revert data that would read as `false` had the call succeeded.
+        _assertAuthorizationStateRefused(abi.encode(false), true, abi.encode(false));
+    }
+
+    /// @dev ERC-3009 requires `authorizationState`. A token without it cannot be settled.
+    function testTokenWithoutAuthorizationStateIsRefused() public {
+        TokenWithoutAuthorizationState legacy = new TokenWithoutAuthorizationState();
+        IERC3009ForwarderSplit.Split memory split = _defaultSplit();
+        split.asset = address(legacy);
+
+        vm.expectCall(address(legacy), abi.encodePacked(_RECEIVE_VRS_SELECTOR), 0);
+        (bool success, bytes memory revertData) = _trySettle(split);
+
+        _assertTrue(!success, "settlement succeeded");
+        _assertEq(revertData.length, 0, "revert data");
+    }
+
+    function _answeringToken(bytes memory authorizationStateResponse, bool reverts)
+        private
+        returns (ReturnDataToken answering)
+    {
+        answering = new ReturnDataToken();
+        answering.mint(payer, _AMOUNT);
+        answering.setTransferResponse(abi.encode(true), false);
+        answering.setAuthorizationStateResponse(authorizationStateResponse, reverts);
+    }
+
+    function _assertAuthorizationStateRefused(
+        bytes memory response,
+        bool reverts,
+        bytes memory expectedRevert
+    ) private {
+        ReturnDataToken answering = _answeringToken(response, reverts);
+
+        vm.expectCall(address(answering), abi.encodePacked(_RECEIVE_VRS_SELECTOR), 0);
+        (bool success, bytes memory revertData) = _trySettle(_returnDataSplit(answering));
+
+        _assertTrue(!success, "settlement succeeded");
+        _assertEq(keccak256(revertData), keccak256(expectedRevert), "revert data");
+        _assertEq(answering.balanceOf(payer), _AMOUNT, "payer balance changed");
+        _assertEq(answering.balanceOf(merchant), 0, "merchant balance changed");
+    }
+
     // --- What the forwarder makes of a token's answer to `transfer` ---------------------------
 
     /// @dev Some tokens return nothing from `transfer`. That is accepted.
@@ -1151,6 +1393,41 @@ contract ERC3009ForwarderSplitTest {
         _assertEq(answering.balanceOf(merchant), 0, "merchant balance changed");
         _assertEq(answering.balanceOf(feeRecipient), 0, "fee balance changed");
         _assertEq(answering.balanceOf(address(forwarder)), 0, "forwarder retained funds");
+    }
+
+    /// @dev The forwarder's only arithmetic is `amount - feeAmount`, unchecked because
+    ///      `feeAmount < amount` is checked first. `testInputGuards` covers the terms that check
+    ///      refuses, up to a fee of `type(uint256).max`. These are the largest it admits: the
+    ///      payouts are exact and nothing is left with the forwarder.
+    function testLargestAmountsPayOutExactly() public {
+        uint256 largest = type(uint256).max;
+        uint256[3] memory fees = [uint256(0), 1, largest - 1];
+        uint256 key = 0xB16;
+        address from = vm.addr(key);
+        uint256 initial = vm.snapshotState();
+
+        for (uint256 i; i < fees.length; ++i) {
+            token.mint(from, largest);
+            IERC3009ForwarderSplit.Split memory split = _defaultSplit();
+            split.from = from;
+            split.amount = largest;
+            split.feeAmount = fees[i];
+            bytes32 nonce = forwarder.computeNonce(split);
+            (uint8 v, bytes32 r, bytes32 s) = vm.sign(
+                key,
+                token.authorizationDigest(
+                    from, address(forwarder), largest, _VALID_AFTER, _VALID_BEFORE, nonce
+                )
+            );
+
+            forwarder.settle(split, v, r, s);
+
+            _assertEq(token.balanceOf(merchant), largest - fees[i], "merchant balance");
+            _assertEq(token.balanceOf(feeRecipient), fees[i], "fee balance");
+            _assertEq(token.balanceOf(address(forwarder)), 0, "forwarder balance");
+            _assertEq(token.balanceOf(from), 0, "payer balance");
+            vm.revertToState(initial);
+        }
     }
 
     function testInputGuards() public {
@@ -1305,6 +1582,34 @@ contract ERC3009ForwarderSplitTest {
             r,
             s
         );
+    }
+
+    function _defaultSplit() private view returns (IERC3009ForwarderSplit.Split memory) {
+        return IERC3009ForwarderSplit.Split(
+            address(token),
+            payer,
+            merchant,
+            _AMOUNT,
+            feeRecipient,
+            _FEE_AMOUNT,
+            _VALID_AFTER,
+            _VALID_BEFORE,
+            _SALT
+        );
+    }
+
+    /// @dev Settles through the `v, r, s` overload with a placeholder signature, and returns the
+    ///      outcome instead of reverting.
+    function _trySettle(IERC3009ForwarderSplit.Split memory split)
+        private
+        returns (bool success, bytes memory returnData)
+    {
+        return address(forwarder)
+            .call(
+                abi.encodeWithSelector(
+                    _SETTLE_VRS_SELECTOR, split, uint8(27), bytes32(0), bytes32(0)
+                )
+            );
     }
 
     function _settleDefault(uint8 v, bytes32 r, bytes32 s) private {

@@ -19,6 +19,18 @@
       "file": "usdc_signature_checker.hex",
       "bytes": 1741,
       "sha256": "e623d68901b35847ecd21acf5b87819fa1cd841ec59ee541ab28a2a7e844bf82"
+    },
+    "pyusd": {
+      "address": "0x6c3ea9036406852006290770BEdFcAbA0e23A0e8",
+      "file": "pyusd.hex",
+      "bytes": 1506,
+      "sha256": "e0fba5f7c618e81ff41db2336b5eca469e5b6724fc77625abe0509ca3286d8cb"
+    },
+    "pyusd_implementation": {
+      "address": "0x8C35CaA5FD5bDC64b6B11344aD57594A3676256a",
+      "file": "pyusd_implementation.hex",
+      "bytes": 18334,
+      "sha256": "614e37686ddf29397500a9cbe9c112033a3bc1cb0b5020945918c024d9cd58f6"
     }
   }
 }

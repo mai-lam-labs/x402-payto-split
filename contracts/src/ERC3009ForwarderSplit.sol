@@ -5,6 +5,10 @@ interface IERC20Transfer {
     function transfer(address to, uint256 value) external returns (bool);
 }
 
+interface IERC3009AuthorizationState {
+    function authorizationState(address authorizer, bytes32 nonce) external view returns (bool);
+}
+
 interface IERC3009ReceiveVRS {
     function receiveWithAuthorization(
         address from,
@@ -134,13 +138,19 @@ interface IERC165 {
 ///      is a reentrancy flag, which holds the same value before and after every call, so it keeps
 ///      no state about any settlement.
 ///
-///      Token compatibility. The token must implement ERC-3009 `receiveWithAuthorization` in the
-///      form of the overload used, and must move exactly the authorized amount: fee-on-transfer
-///      and rebasing tokens are not supported. Its `transfer` may return nothing, or data whose
+///      Token compatibility. The token must implement ERC-3009 `authorizationState`, and
+///      `receiveWithAuthorization` in the form of the overload used, and must move exactly the
+///      authorized amount: fee-on-transfer and rebasing tokens are not supported. Its `transfer` may return nothing, or data whose
 ///      first 32-byte word is one; a call that reverts, or returns fewer than 32 bytes or any
 ///      other first word, reverts the settlement. The token is trusted
 ///      to be what the parties chose. A malicious token can misreport transfers, and callers are
 ///      expected to simulate a settlement before sending it.
+///
+///      Before collecting, the contract asks the token's `authorizationState` whether the
+///      authorization was already used or canceled, and reverts if it was, or if the answer is not
+///      a boolean. Some tokens return without moving anything when a used authorization is
+///      presented again, instead of reverting. Without the check the contract would then pay out
+///      of its own balance, and `Settled` would report a payment that was not collected.
 ///
 ///      The contract does not measure what it receives. It pays out the amount it asked the token
 ///      to collect. With a token that delivers less than it was asked for, the settlement reverts
@@ -172,6 +182,8 @@ contract ERC3009ForwarderSplit is IERC3009ForwarderSplit, IERC165 {
     error ForwarderAsRecipient();
     /// @notice `asset` is an address without code.
     error AssetHasNoCode();
+    /// @notice The token reports the authorization as already used or canceled.
+    error AuthorizationUsedOrCanceled();
     /// @notice A transfer out of this contract failed, or the token returned something other than
     ///         `true`.
     /// @param asset The token whose `transfer` was called.
@@ -246,6 +258,7 @@ contract ERC3009ForwarderSplit is IERC3009ForwarderSplit, IERC165 {
     function settle(Split calldata split, uint8 v, bytes32 r, bytes32 s) external nonReentrant {
         bytes32 nonce = _validateAndComputeNonce(split);
         address feeRecipient = _announce(split, nonce);
+        _requireUnused(split, nonce);
 
         IERC3009ReceiveVRS(split.asset)
             .receiveWithAuthorization(
@@ -267,6 +280,7 @@ contract ERC3009ForwarderSplit is IERC3009ForwarderSplit, IERC165 {
     function settle(Split calldata split, bytes calldata signature) external nonReentrant {
         bytes32 nonce = _validateAndComputeNonce(split);
         address feeRecipient = _announce(split, nonce);
+        _requireUnused(split, nonce);
 
         IERC3009ReceiveBytes(split.asset)
             .receiveWithAuthorization(
@@ -300,8 +314,8 @@ contract ERC3009ForwarderSplit is IERC3009ForwarderSplit, IERC165 {
     }
 
     /// @dev Resolves who is paid the fee and emits `Settled`. This happens before any external
-    ///      call, so no event follows a call into the token. If the collection or a transfer then
-    ///      fails, the whole call reverts and the event is discarded with it.
+    ///      call, so no event follows a call into the token. If the check, the collection or a
+    ///      transfer then fails, the whole call reverts and the event is discarded with it.
     /// @return feeRecipient The address the fee is paid to: `split.feeRecipient`, or the caller
     ///         of `settle` when the payer committed to the zero address. `nonce` was computed from
     ///         `split.feeRecipient` as given.
@@ -311,6 +325,16 @@ contract ERC3009ForwarderSplit is IERC3009ForwarderSplit, IERC165 {
         emit Settled(
             split.asset, split.payTo, feeRecipient, split.from, nonce, split.amount, split.feeAmount
         );
+    }
+
+    /// @dev Refuses an authorization the token reports as used or canceled, so that nothing is
+    ///      paid out for it, whether the token would revert or return without moving anything.
+    ///      The call is read-only, so `Settled` still precedes every call that can change state.
+    ///      An answer that does not decode as a boolean reverts the settlement.
+    function _requireUnused(Split calldata split, bytes32 nonce) private view {
+        if (IERC3009AuthorizationState(split.asset).authorizationState(split.from, nonce)) {
+            revert AuthorizationUsedOrCanceled();
+        }
     }
 
     /// @dev Pays the merchant and the fee out of what was just collected.

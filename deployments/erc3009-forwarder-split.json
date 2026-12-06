@@ -25,19 +25,19 @@
   "initCode": {
     "artifact": "dist/foundry/ERC3009ForwarderSplit.sol/ERC3009ForwarderSplit.json",
     "exactCopy": "deployments/erc3009-forwarder-split.initcode.hex",
-    "bytes": 3637,
-    "keccak256": "0x3120f0b1e1e73114e54f7e52138059a47dfbdbebd2f772defc33eb7d9bce8f17"
+    "bytes": 3923,
+    "keccak256": "0x6870c65afd2cd58d8c8b77dfdfa6a213d12042451c2d1a5fff07f04d0a99e5ae"
   },
   "runtimeCode": {
-    "bytes": 3605,
-    "keccak256": "0xc3887501072fae957977447590d88413d600b86d1c5fd9d4147352eef98b1a90"
+    "bytes": 3891,
+    "keccak256": "0x885e15d7870700ff05f262e54422c4b6892151234648c607820e748aeef5f454"
   },
   "deployment": {
     "status": "provisional-target",
-    "address": "0x9Bb85A0bD4f3a6662ffC9CBBf16d57b3F293DC04",
+    "address": "0x45141C4359d3e8bDCa8ebc924390C23e38aB452e",
     "calldata": "deployments/erc3009-forwarder-split.calldata.hex",
     "calldataFormat": "bytes32 salt || contract initCode",
-    "calldataBytes": 3669,
-    "calldataKeccak256": "0x8764723924329c7569915187c07d74d4b4e77df6ab881ed7e957bca46b130f1c"
+    "calldataBytes": 3955,
+    "calldataKeccak256": "0xf4cbd464307fe3403e2343b355f759814291008e099dd33339c76c768af79a63"
   }
 }

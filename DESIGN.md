@@ -154,7 +154,7 @@ facilitator also recovers the signer of an `eip3009` signature offchain, which t
 permits but does not require, so that a signature from the wrong key is refused before any chain
 call.
 
-Both paths collect `amount`, call only `receiveWithAuthorization`, transfer both legs with
+Both paths collect `amount` only through `receiveWithAuthorization`, transfer both legs with
 SafeERC20 semantics and emit:
 
 ```solidity
@@ -208,6 +208,19 @@ the balance before and after was considered and left out: it costs every payment
 into the token, it cannot stop a token that misreports its balances, and a balance left at the
 forwarder has no owner the contract answers to. The suite checks that such a token fails.
 
+Before collecting, the forwarder asks the token's `authorizationState` whether the authorization
+was already used or canceled, and reverts with `AuthorizationUsedOrCanceled` if it was. ERC-3009
+does not require a token to revert when a used authorization is presented again, and the Paxos
+tokens do not: they emit `AuthorizationAlreadyUsed` and return without moving anything. Without
+the check the forwarder would then pay out of its own balance and emit `Settled` for a payment it
+did not collect, and anyone holding a settled authorization still inside its validity window could
+repeat the call to sweep a balance left at the forwarder, to the addresses that payment names.
+With the check, a repeated or canceled authorization reverts whatever the token does, a balance at
+the forwarder is neither needed nor moved by a settlement, and `Settled` always means the payer
+was charged. An answer that does not decode as a boolean reverts the settlement. The check costs
+about 2,000 gas ([Gas](#gas)), and the forwarder has no withdrawal function, so a balance sent to
+it by mistake stays there with every token.
+
 The guard's flag rests at a non-zero value and returns to it. A flag that returned to zero would
 earn a storage refund, and the forwarder's token balance returning to zero already earns one.
 Together they exceed the refund limit, which made a zero-based flag several times more expensive
@@ -216,6 +229,38 @@ Together they exceed the refund limit, which made a zero-based flag several time
 Forge's linter does not recognise a reentrancy guard and reports the guard's own flag, so
 `foundry.toml` excludes that one lint (`reentrancy-no-eth`). The contract itself carries no lint
 exemptions: `Settled` is emitted before any external call.
+
+### Token compatibility
+
+The forwarder needs ERC-3009 `authorizationState` and `receiveWithAuthorization` in the form the
+requirement selects, and a token that moves exactly the authorized amount. On Ethereum, as read on
+2026-12-03:
+
+| Token | Proxy | Implementation | Used or canceled authorization | Evidence |
+|---|---|---|---|---|
+| USDC | `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48` | `FiatTokenV2_2`, `0x43506849D7C04F9138D1A2050bbF3A0c054402dd` | Reverts | Vendored runtime, Forge integration suite, end-to-end run |
+| PYUSD | `0x6c3ea9036406852006290770BEdFcAbA0e23A0e8` | `PYUSD`, `0x8C35CaA5FD5bDC64b6B11344aD57594A3676256a` | Returns, emitting `AuthorizationAlreadyUsed` | Vendored runtime, Forge integration suite, a used authorization simulated on Ethereum |
+| USDP | `0x8E870D67F660D95d5be530380D0eC0bd388289E1` | `0xf459Ff5EC7d1F371CB34754BDA5FE5FCE2c9054d` | Returns, emitting `AuthorizationAlreadyUsed` | Source of `PaxosTokenV2`, shared with PYUSD; the event and both selectors in the deployed code |
+| USDG | `0xe343167631d89B6Ffc58B88d6b7fB0228795491D` | `0xFACd5ff359aDf87822374275699Dd518aAf9a65F`, which routes ERC-3009 calls to `TokenExtensionsFacet` | Returns, emitting `AuthorizationAlreadyUsed` | Source of `TokenExtensionsFacet` and `ClaimableRewardsBase`; a call with an unused nonce reaches its signature check |
+
+All four implement both forms of `receiveWithAuthorization`, and with the check all four refuse a
+repeated settlement. All four move exactly the amount given and make no call out during a
+transfer. USDG's yield is not a rebase: `balanceOf` leaves out unclaimed rewards, which are paid
+from a separate source when claimed.
+
+All four can be paused, and each issuer can freeze or blacklist an account. A settlement that
+involves a paused token or a frozen payer, `payTo`, fee recipient or submitter reverts, and the
+authorization stays unused: once the condition is lifted it settles, if it is still inside its
+window, exactly as committed. An issuer that freezes the forwarder stops every settlement in that
+token through it. For USDC and PYUSD, the Forge suite enumerates every combination of the
+authorization's state, the token's state, a balance held by the forwarder and the overload, and
+checks after each call that the forwarder's balance is unchanged, that the call settled only from
+an unused authorization inside its window and only once, and that it moved exactly the committed
+amounts or nothing.
+
+Circle's source is `circlefin/stablecoin-evm` at `fc85788`, and Paxos's is
+`paxosglobal/paxos-token-contracts` at `a9728cb`. Only USDC and PYUSD run in the test suites. A
+token behind a proxy can be upgraded, so the table holds for the implementations it names.
 
 ## Gas
 
@@ -226,7 +271,7 @@ recipient already holds USDC, and one settlement of each kind is made before any
 Calldata cost moves by a few tens of gas with the bytes of the salt and the signature. Nothing has
 been measured on a public network.
 
-Measured on 2026-12-01 with Anvil 1.10.1, on the build recorded in
+Measured on 2026-12-03 with Anvil 1.10.1, on the build recorded in
 [`deployments/erc3009-forwarder-split.json`](deployments/erc3009-forwarder-split.json). Paris,
 Prague and Osaka give identical figures, so the first column holds for every fork Ethereum has run
 since the Merge. Amsterdam is the execution half of Glamsterdam, as Foundry 1.10.1 implements it.
@@ -234,13 +279,13 @@ since the Merge. Amsterdam is the execution half of Glamsterdam, as Foundry 1.10
 | Settlement | Paris to Osaka | Amsterdam |
 |---|---|---|
 | Plain `exact`: `transferWithAuthorization` to the merchant | 85,421 | 183,241 |
-| `split`, `eip3009`, named fee recipient | 116,276 | 221,896 |
-| `split`, `eip3009`, fee paid to the submitter | 116,028 | 221,648 |
-| `split`, `eip3009`, zero fee | 105,313 | 203,733 |
-| `split`, `eip3009-bytes`, named fee recipient (EOA payer) | 116,835 | 222,455 |
+| `split`, `eip3009`, named fee recipient | 118,247 | 223,867 |
+| `split`, `eip3009`, fee paid to the submitter | 118,019 | 223,639 |
+| `split`, `eip3009`, zero fee | 107,304 | 205,724 |
+| `split`, `eip3009-bytes`, named fee recipient (EOA payer) | 118,786 | 224,406 |
 
-A `split` settlement with a fee costs 30,855 gas more than a plain `exact` one up to Osaka, and
-38,655 more under Amsterdam.
+A `split` settlement with a fee costs 32,826 gas more than a plain `exact` one up to Osaka, and
+40,626 more under Amsterdam.
 
 ### Where the difference goes
 
@@ -251,17 +296,18 @@ Osaka:
 |---|---|---|---|---|
 | Intrinsic (21,000 and calldata) | 23,524 | 24,400 | 876 | Three more words of calldata |
 | SSTORE | 25,800 | 51,900 | 26,100 | The forwarder's balance from zero to the total (20,000) and down twice more (200); the fee recipient's balance (2,900); the guard flag set and reset (3,000) |
-| SLOAD | 15,400 | 23,500 | 8,100 | First reads of the forwarder's balance, the fee recipient's balance and the guard flag (3 × 2,100), and USDC's checks in two more calls |
+| SLOAD | 15,400 | 23,800 | 8,400 | First reads of the forwarder's balance, the fee recipient's balance and the guard flag (3 × 2,100), USDC's checks in two more calls, and the `authorizationState` check read again by the collection (300) |
 | LOG | 3,256 | 9,667 | 6,411 | Two more `Transfer` events (2 × 1,756) and `Settled` (2,899) |
-| Calls | 5,800 | 6,300 | 500 | Two more calls into USDC, all warm |
+| Calls | 5,800 | 6,500 | 700 | Two more calls into USDC and the `authorizationState` check, all warm |
 | Account access | 5,200 | 7,900 | 2,700 | The forwarder's first touch of USDC, cold |
-| KECCAK256 | 798 | 1,752 | 954 | The EIP-712 commitment and the balance slots of more accounts |
-| Other opcodes | 5,643 | 13,557 | 7,914 | `settle`'s own code, and USDC running two more transfers |
+| KECCAK256 | 798 | 1,836 | 1,038 | The EIP-712 commitment and the balance and authorization slots of more accounts |
+| Other opcodes | 5,643 | 14,944 | 9,301 | `settle`'s own code, the `authorizationState` check, and USDC running two more transfers |
 | Refunds and credits | 0 | −22,700 | −22,700 | The forwarder's balance back to zero (19,900); the guard flag back to its resting value (2,800) |
-| **Total** | **85,421** | **116,276** | **30,855** | |
+| **Total** | **85,421** | **118,247** | **32,826** | |
 
 Most of the difference is the two more token transfers and their events. The forwarder's balance
-going from zero to the total and back nets about 300, the guard about 2,300.
+going from zero to the total and back nets about 300, the guard about 2,300 and the
+`authorizationState` check about 2,000.
 
 Amsterdam changes these costs:
 
@@ -287,6 +333,9 @@ These were measured for a decision and are not repeated by `make gas`.
 
 - **The EIP-712 commitment** adds 425 gas to every `eip3009` settlement over the earlier
   `abi.encode` commitment, under both schedules.
+- **The `authorizationState` check** added 1,951 to 1,991 gas to each kind of settlement, under
+  both schedules, against the same build without it. Its first touch of USDC is cold, but the
+  collection would make that access anyway, so the check costs no cold access of its own.
 - **The reentrancy guard** nets 2,334. A flag resting at zero cost about 11,100 for each
   settlement, because its refund and the forwarder's balance refund together exceed the refund
   limit.
