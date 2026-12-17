@@ -8,7 +8,7 @@
   },
   "howToApply": "Load the base vector, then for each change set or remove the value at `path` (a list of object keys from the vector's root). Verify the resulting `paymentPayload` against the resulting `paymentRequirements`.",
   "evaluation": {
-    "time": "1700000100",
+    "time": "1700003000",
     "facilitator": {
       "feeRecipient": "0x3333333333333333333333333333333333333333",
       "assets": {
@@ -87,22 +87,6 @@
         }
       ],
       "invalidReason": "invalid_split_evm_network_mismatch"
-    },
-    {
-      "name": "payload-missing-intent-salt",
-      "base": "vrs",
-      "changes": [
-        {
-          "path": [
-            "paymentPayload",
-            "payload",
-            "authorization",
-            "intentSalt"
-          ],
-          "remove": true
-        }
-      ],
-      "invalidReason": "invalid_split_evm_payload_format"
     },
     {
       "name": "payload-missing-signature",
@@ -468,14 +452,28 @@
       "invalidReason": "invalid_split_evm_amount_mismatch"
     },
     {
+      "name": "extra-missing-intent-salt",
+      "base": "vrs",
+      "changes": [
+        {
+          "path": [
+            "paymentRequirements",
+            "extra",
+            "intentSalt"
+          ],
+          "remove": true
+        }
+      ],
+      "invalidReason": "invalid_split_evm_extra"
+    },
+    {
       "name": "intent-salt-not-bytes32",
       "base": "vrs",
       "changes": [
         {
           "path": [
-            "paymentPayload",
-            "payload",
-            "authorization",
+            "paymentRequirements",
+            "extra",
             "intentSalt"
           ],
           "value": "0x1234"
@@ -672,9 +670,17 @@
       "changes": [
         {
           "path": [
+            "paymentRequirements",
+            "extra",
+            "intentSalt"
+          ],
+          "value": "0x0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "path": [
             "paymentPayload",
-            "payload",
-            "authorization",
+            "accepted",
+            "extra",
             "intentSalt"
           ],
           "value": "0x0000000000000000000000000000000000000000000000000000000000000000"
@@ -688,9 +694,17 @@
       "changes": [
         {
           "path": [
+            "paymentRequirements",
+            "extra",
+            "intentSalt"
+          ],
+          "value": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        {
+          "path": [
             "paymentPayload",
-            "payload",
-            "authorization",
+            "accepted",
+            "extra",
             "intentSalt"
           ],
           "value": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
@@ -764,7 +778,7 @@
             "payload",
             "signature"
           ],
-          "value": "0xc9dba19c2fc2f10a2f22ac38024b4c63468aa39de014de750959e0d464d23231436ddc26331167d712272d19a6d3525ae83fb03e9d74b071053555b49f06d4e91b"
+          "value": "0x8c3cc02956e681fa684fd452197c8cd2a87bb42f00dd9edd17abde36bf4d9f2b792519937bd7d1d0725f8574827c87207d8f59f007302543ba96de5bf37bde3b1c"
         }
       ],
       "invalidReason": "invalid_split_evm_signature"
@@ -779,7 +793,7 @@
             "payload",
             "signature"
           ],
-          "value": "0x0f09c92b02195078e9434696495f8df2a9629c25aab5b1f5814b61864f7c4c894f443816cebdb88898d228e9e4cc06a41bd60d3937c691be1a0b3990bccd93841b"
+          "value": "0x62ad55099881cd3388af2209e9e3f5d971126d5d61c28860012897afaa7657df32f50c5cbe7325d9d08dbc3fda2f0edfb82b0a7dc96d7803ca5fecb902e044831c"
         }
       ],
       "invalidReason": "invalid_split_evm_signature"
@@ -809,7 +823,7 @@
             "payload",
             "signature"
           ],
-          "value": "0x0707905360912d8e17f4b2501b32f6610f0c2176b4d0838b875288f87b68f32f27d0dc4620eb56add251a09112f2668efc7bac3762ed23d4d8c52f74803a871a1b00"
+          "value": "0x4a362cd8f5523c4a2a6873c80af7605f6949f7c482482a60892d6984f1acdf582b0ac44844716c1df68db80631a0a92a8b8986dd3d2986be6adf0bfea47434481b00"
         }
       ],
       "invalidReason": "invalid_split_evm_signature"

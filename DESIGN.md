@@ -35,13 +35,16 @@ and leaves everything else open.
 - **What a facilitator advertises.** The forwarder it settles through and the tokens and
   asset transfer methods it accepts, in `/supported`. A resource server issues nothing beyond that.
 - **What a facilitator's answers mean.** A payment it reports valid satisfies the verification
-  rules, and a payment it reports settled was settled by the forwarder.
+  rules, and a payment it reports settled was settled by the forwarder, whoever submitted it. It
+  gives the same answer however many times it is asked.
 
 **Left open**
 
 - Which forwarders exist, how each is built and deployed, and who may call it.
 - Which forwarders a client trusts, a resource server names and a facilitator supports.
 - Whom a facilitator serves, on what terms, for what fee, and whether it settles a given payment.
+- What the intent salt means, and whether a resource server binds payments to requests with it.
+- How a resource server keeps track of what it has delivered.
 - What fee a facilitator expects, and how a resource server learns it. The schedule in
   `/supported` is a suggestion.
 
@@ -65,6 +68,18 @@ A scheme identifier is the one field every client checks before signing, so the 
 own scheme. `payTo` is the merchant, as in every other x402 scheme. `make repro-stranding`
 demonstrates both the failure and the control case.
 
+The cost is reach. A resource server can offer a `split` entry next to a plain `exact` one, and the
+x402 SDK's client skips a scheme it has no implementation for and pays through `exact`. Not every
+client does. thirdweb's SDK parses every entry of `accepts` against a scheme type of
+[`"exact" | "upto"`](https://github.com/thirdweb-dev/js/blob/0619d8832264f711cd0fd1ebb2fc7fafdf6ff518/packages/thirdweb/src/x402/types.ts#L144-L147) and
+[throws if any entry fails](https://github.com/thirdweb-dev/js/blob/0619d8832264f711cd0fd1ebb2fc7fafdf6ff518/packages/thirdweb/src/x402/schemas.ts#L172-L200), so a 402 that lists `split` cannot
+be paid by its client at all, through `exact` either. Its display code skips such entries; its
+payment code does not. The same happens to any scheme it has not listed, including x402's own
+`batch-settlement` and `auth-capture`. Safety is unaffected, because a client that throws signs
+nothing, but a merchant adding a `split` entry today turns those clients away. The x402 core
+specification asks clients to skip an `accepts` entry whose `paymentFlow` they do not recognize,
+and says nothing of an unsupported scheme.
+
 ## The commitment
 
 The commitment is the EIP-712 hash of a `Split` message
@@ -79,8 +94,9 @@ The domain is `ERC3009ForwarderSplit`, version `1`, the chain and the forwarder.
 own address is the domain's `verifyingContract`, which is what tells one forwarder's commitments
 from another's. The fields carry the wire names. `amount` is the total, which is also the
 ERC-3009 `value` the payer signs, so the forwarder passes it through and the merchant's share is
-`amount − feeAmount`. `intentSalt` is an opaque `bytes32` chosen by the client. Every value is
-valid, zero included.
+`amount − feeAmount`. `intentSalt` is the resource server's reference for the purchase, set in
+`extra.intentSalt` ([The intent salt](#the-intent-salt)). The scheme gives it no meaning, and every
+`bytes32` is valid, zero included.
 
 EIP-712 rather than a bespoke `abi.encode` hash, as an earlier draft had
 ([issue #1](https://github.com/mai-lam-labs/x402-payto-split/issues/1)): every EIP-712 library
@@ -92,9 +108,184 @@ encoding would need split-specific code. It adds a little gas to each settlement
 forwarder does not implement ERC-5267 `eip712Domain()`: every field of the domain is already known
 to the client, and the forwarder verifies no signature under it.
 
+## Settled payments and the intent salt
+
+[Issue #4](https://github.com/mai-lam-labs/x402-payto-split/issues/4) changed what settlement
+reports and gave every payment a reference. The reasoning is here; the rules are in
+[`scheme_split_evm.md`](scheme_split_evm.md#settled-payments).
+
+### Settlement reports what happened
+
+`exact` requires a consumed authorization to produce a settlement failure. That is the safe answer
+when a used nonce cannot be traced to a payment, but it reports failure for a payment that went
+exactly where the payer signed: one that someone else submitted first, or one the facilitator
+itself settled before its reply to the resource server was lost. The payer is then charged and not
+served, and a client that signs again pays twice.
+
+`split` can trace a used nonce. The nonce is the EIP-712 hash of the whole `Split`, and a forwarder
+refuses an authorization the token reports as used (invariant 7), so it emits at most one `Settled`
+log for a nonce. A used nonce with that log shows the payment was made, whoever submitted it, and a
+used nonce without one shows it was not, because ERC-3009 nonces are shared with
+`cancelAuthorization` and every other authorization function of the token. So a payment is settled
+when that log exists, and `/settle` reports it the same way every time it is asked:
+
+- the facilitator looks for the log only when the nonce is used at settlement, before broadcasting
+  or after its own transaction reverts. An unused nonce means no log exists;
+- `SettleResponse` keeps the core shape. `transaction` is the transaction that emitted the log, and
+  with the nonce, which the resource server already holds, it identifies the log. Its receipt gives
+  the block and log index to anyone who wants them;
+- `/verify` stays strict, so a payment that has settled is not verified again;
+- the facilitator no longer requires the token's `AuthorizationUsed` event: with invariant 7 the
+  `Settled` log already means the payment was collected.
+
+The reference facilitator takes a `settledLogs` reader for the lookup. The token accepts an
+authorization only inside its validity window, so the log's block has a timestamp after
+`validAfter` and before `validBefore`. Clients sign `validAfter` as zero, so the facilitator bounds
+the window itself: it refuses a `validBefore` more than `maxValiditySeconds` away (20 minutes by
+default), and searches from that long before `validBefore`. `splitSettledLogReader(publicClient,
+{ blockTime })` turns that span of time into blocks. `blockTime` is the chain's shortest average
+time between blocks, which only the facilitator can know; too long a value can miss a log, too
+short a value searches more blocks. Once the window has closed, the reader reads the timestamp of
+the block where its range starts and ends the range where the window's last block can be, so a
+late request searches the same span as an early one. It asks for logs in pages of
+`maxBlockRange` blocks, newest first, to stay inside RPC providers' limits, and reads the latest
+block uncached: an older one would miss a settlement made since. The default is 10 blocks,
+because some free RPC plans allow no more and a wider request is refused, which is reported as
+`invalid_split_evm_settlement_unknown`. A facilitator whose RPC allows more should raise it, above
+all on a chain with fast blocks: a low value costs only more requests. If an RPC
+endpoint answers the log query from a node that is behind the one that reported the nonce used, a
+payment settled moments ago can be reported as `invalid_split_evm_authorization_used`; asking again
+once that node has caught up finds it.
+
+A used nonce is looked up whatever else the payment now fails at settlement, so a request made
+after the window has closed, or after the facilitator has changed its fee policy, still gets the
+settled response. If the lookup fails, or the nonce cannot be read after the facilitator's own
+transaction reverts, it reports `invalid_split_evm_settlement_unknown` rather than a definite
+failure.
+
+### Both payment flows
+
+`split` says what `exact` says: it uses the `authorization` flow (verify → resource → settle) by
+default, and MAY use `upfront` (settle → resource → respond). The facilitator behaves the same in
+both and never reads `extra.paymentFlow`; the split server declares both flows, as `exact`'s does,
+and a route chooses one. In `authorization`, the strict `/verify` turns a payment away once it has
+settled. In `upfront` there is no `/verify`, so a payment presented again is reported as settled,
+and whether it buys anything again is the merchant's, as below.
+
+### Delivery belongs to the resource server
+
+Reporting a settled payment as settled to every request means settlement no longer stops one
+payment being served twice. That was never the facilitator's to know. It cannot tell a resource
+server's retry from a second customer presenting the same payload, in the default flow it is
+asked only after the resource has run, and a merchant using two facilitators would have two
+memories. The resource
+server sees each request before the resource runs, so it keeps track of delivery: it claims the
+payment's nonce, or its salt, atomically across every process that accepts payments for its
+`payTo`, and decides what a later presentation gets. The specification asks for the claim (SHOULD)
+and leaves the rest to the merchant.
+
+Once a settlement is broadcast, the whole payment can be rebuilt from the transaction and the 402.
+A resource server that returns a result again for a re-presented payment needs something that is
+not on chain, and x402's
+[`payment-identifier`](https://github.com/x402-foundation/x402/blob/4ca731b487f9b78888baddbaf6a0fa949021ba74/specs/extensions/payment_identifier.md)
+extension already carries it: an `id` the client generates, reuses on retries, and sends with the
+payment, outside the signature and so outside the settlement calldata.
+
+### The intent salt
+
+Without a reference, a payment is a bearer instrument: until it settles, it pays for any request it
+is presented with, at any resource server that accepts its terms. `exact` names this for payments
+the client submits itself and requires those to be bound to the request; its EVM methods sign a
+random nonce that refers to nothing.
+
+`extra.intentSalt` is the resource server's reference for the purchase. It is required, and the
+client signs with it as given. The salt and the nonce answer to different parties: the salt is an
+agreement between the client and the merchant about what the payment is for, and the nonce, the
+hash of the settlement terms and the salt, is an agreement between the merchant and the facilitator
+about what is settled. The facilitator never interprets the salt, so the scheme imposes no
+structure on it: an order ID, a quote, a MAC over the request, or a random value are all valid.
+
+- **The salt is not in the payload.** The client echoes it in `accepted.extra.intentSalt`, and the
+  facilitator builds the commitment from the resource server's requirement, so a payment signed
+  over any other salt fails as a nonce mismatch. `authorization` has exactly `exact`'s fields: the
+  requirement fixes what is bought, and the payer fixes who pays and when.
+- **Fresh for each purchase.** Two payments that agree in the salt and every other input have one
+  nonce, and only one can settle. A salt derived only from the method and URL would give every
+  purchase through a `POST` endpoint the same salt, so the reference default is random.
+- **Binding is the resource server's check.** It compares the echoed salt with the one it issued
+  for the request. A client with its own record of the purchase, such as an order it placed, can
+  check the salt before signing, which catches a 402 altered in transit.
+- **The `payment-identifier` `id` can be committed.** A client that sends the same `id` with its
+  first request, in an IETF `Idempotency-Key` header, lets the resource server set the salt to a
+  hash of the `id`, the method and the resource. The same `id` then gives the same salt, the salt
+  is checkable without state, and a payment rebuilt from the chain without its `id` does not match.
+  The salt must not be the `id` itself, because the salt becomes public. A hash of a guessable `id`
+  can be guessed, so the `id` is the client's to make unguessable, as the extension's
+  recommendation of a UUID v4 reflects. The request body is not in the salt: reusing a key with a
+  different body is the client's error, which the extension's fingerprint answers with 409.
+- **A used nonce means this purchase.** The nonce commits to the salt, so when the salt was issued
+  for one purchase, nobody but the payer can use the nonce except by settling this payment: the
+  only other ways are the payer cancelling the authorization or spending the same nonce on another
+  authorization of its own. `invalid_split_evm_authorization_used` from `/verify` is therefore a
+  fast answer, one `authorizationState` read, to whether this purchase went through, and a client
+  that presents the pre-image of a bound salt, such as its `payment-identifier` `id`, shows that the
+  purchase is its own. `/settle` is the slow answer: it finds the `Settled` log, which tells
+  settlement from cancellation and names the transaction. `exact` cannot offer the fast answer,
+  because its random nonce refers to no purchase: a used nonce says the authorization paid for
+  something at that `payTo`, not what.
+- **A named fee recipient can mean two payments for one purchase.** If the resource server issues a
+  second requirement for the same purchase with another fee recipient and the same salt, the client
+  signs a second payment and both can settle. The merchant reconciles them by the salt. A forwarder
+  that recorded each (payer, `payTo`, salt) could allow one payment per purchase, at the cost of a
+  storage write per payment. It is not part of the scheme.
+
+The reference resource server issues a random salt for each 402 from its
+`enrichPaymentRequiredResponse` hook, and when a payment arrives it adopts the salt the payment
+echoes for the same requirement, so by default payments are not bound to requests. An optional
+`intentSalt` function overrides both, for a server that derives the salt and checks it. The SDK
+carries nothing merchant-specific: the end-to-end suite's resource server is the one that derives
+the salt from `Idempotency-Key`, checks it, claims the salt and keeps the result.
+
+Adopting the echo needs the payment in that hook, and the x402 core's HTTP server built the
+requirements for a paid request without passing the payment it had already decoded, although
+`createPaymentRequiredResponse` takes it and passes it to scheme hooks, and the same file's other
+calls pass it. The fork passes it (`paymentPayload ?? undefined`) with a test. Cardano's issuer in
+the same SDK works around the omission by decoding the payment from the HTTP transport context.
+
+### Solana reached the same answers
+
+`exact`'s Solana binding arrives at the same semantics from the other side. There the client signs
+the whole transaction, so what `split` has to build on EVM comes with the transaction:
+
+| | `exact` on Solana | `split` on EVM |
+|---|---|---|
+| The merchant's reference, signed by the client | [`extra.memo`](https://github.com/x402-foundation/x402/blob/4ca731b487f9b78888baddbaf6a0fa949021ba74/specs/schemes/exact/scheme_exact_svm.md?plain=1#L77), a "seller-defined" string the client "MUST use … instead of a random nonce", for "payment references (e.g., invoice IDs)" | `extra.intentSalt`, committed in the nonce |
+| Every leg bound by the client's signature, atomically | [`extra.splits`](https://github.com/x402-foundation/x402/blob/4ca731b487f9b78888baddbaf6a0fa949021ba74/specs/schemes/exact/scheme_exact_svm.md?plain=1#L473): one `TransferChecked` per leg in the signed transaction | the forwarder, and the split committed in the nonce |
+| A client that ignores the split fails closed | the fee payer must co-sign and refuses a transaction whose legs don't match | a scheme of its own: an `exact` client signs nothing for it |
+| The same payment settled again | Solana deduplicates the transaction, so ["the facilitator could return `success` to each caller"](https://github.com/x402-foundation/x402/blob/4ca731b487f9b78888baddbaf6a0fa949021ba74/specs/schemes/exact/scheme_exact_svm.md?plain=1#L632-L646) | `/settle` finds the `Settled` log and reports it to every request |
+| Duplicate delivery | merchants or facilitators "SHOULD maintain a short-term, in-memory cache" of settlements in flight | the resource server SHOULD claim the payment |
+
+The Solana binding describes repeated success as a race a malicious client can exploit, and
+answers it with the cache; `split` takes repeated success as the rule and puts the same check with
+the resource server. Both leave `exact`'s scheme-wide replay rule, that a consumed primitive must
+fail, behind for the network where the payment can be identified.
+
+Where they differ:
+
+- **Shape.** `extra.splits` is an array of up to eight entries; `split` carries one fee as
+  `extra.feeRecipient` and `extra.feeAmount`, which is one entry.
+- **A zero fee.** A split leg must be positive; a zero fee is a split with no entry.
+- **Whoever submits.** On Solana only the fee payer can submit, so a fee to the submitter is a leg
+  to `extra.feePayer`, which `exact` lists as "fee-payer cost recovery".
+- **The ceiling.** A split leg settles for exactly its amount; `split`'s fee is at most the
+  committed amount (invariant 4). The reference forwarder pays it exactly.
+
+A Solana binding of `split` would be `exact`'s transaction with one split leg, the intent salt as
+the Memo, and the zero fee recipient meaning the fee payer. It is not part of this proposal.
+
 ## The specification and the reference forwarder
 
-The specification describes a forwarder only by the behaviour of `settle`: six invariants, stated
+The specification describes a forwarder only by the behaviour of `settle`: seven invariants, stated
 without reference to how a forwarder is built. They fix what the payer pays, require all of
 it to be paid out, and set a floor on what the merchant receives. They do not require that anyone
 may call `settle`, or that the fee recipient receives the whole committed fee. The reference
@@ -159,19 +350,21 @@ SafeERC20 semantics and emit:
 
 ```solidity
 event Settled(
-    address indexed asset,
+    bytes32 indexed nonce,
     address indexed payTo,
     address indexed feeRecipient,
+    address asset,
     address from,
-    bytes32 nonce,
     uint256 amount,
     uint256 feeAmount
 );
 ```
 
 In `Settled`, `feeRecipient` is the address the fee was paid to and `feeAmount` the fee paid. The
-reference forwarder emits the event before it collects and pays, so that no event follows an
-external call. A settlement that fails reverts, and the event with it.
+nonce is indexed so that a settlement can be found by its commitment alone; the commitment already
+binds the asset, the chain and the forwarder, so the asset is not indexed. The reference forwarder
+emits the event before it collects and pays, so that no event follows an external call. A
+settlement that fails reverts, and the event with it.
 
 The reference forwarder rejects a zero asset, payer or `payTo`, a fee that is not less than
 `amount` (which would leave the merchant nothing), itself as the asset or as a recipient, and an
@@ -211,15 +404,17 @@ forwarder has no owner the contract answers to. The suite checks that such a tok
 Before collecting, the forwarder asks the token's `authorizationState` whether the authorization
 was already used or canceled, and reverts with `AuthorizationUsedOrCanceled` if it was. ERC-3009
 does not require a token to revert when a used authorization is presented again, and the Paxos
-tokens do not: they emit `AuthorizationAlreadyUsed` and return without moving anything. Without
-the check the forwarder would then pay out of its own balance and emit `Settled` for a payment it
-did not collect, and anyone holding a settled authorization still inside its validity window could
-repeat the call to sweep a balance left at the forwarder, to the addresses that payment names.
-With the check, a repeated or canceled authorization reverts whatever the token does, a balance at
-the forwarder is neither needed nor moved by a settlement, and `Settled` always means the payer
-was charged. An answer that does not decode as a boolean reverts the settlement. The check costs
-about 2,000 gas ([Gas](#gas)), and the forwarder has no withdrawal function, so a balance sent to
-it by mistake stays there with every token.
+tokens do not: they emit `AuthorizationAlreadyUsed` and return without moving anything. Without the
+check the forwarder would then pay out of its own balance and emit `Settled` for a payment it did
+not collect, and anyone holding a settled authorization still inside its validity window could
+repeat the call to sweep a balance left at the forwarder, to the addresses that payment names. With
+the check, a repeated or canceled authorization reverts whatever the token does, a balance at the
+forwarder is neither needed nor moved by a settlement, and `Settled` always means the payer was
+charged. The specification makes the check invariant 7, which is what lets a `Settled` log stand
+for exactly one payment ([Settled payments](#settled-payments-and-the-intent-salt)). An answer that
+does not decode as a boolean reverts the settlement. The check costs about 2,000 gas ([Gas](#gas)),
+and the forwarder has no withdrawal function, so a balance sent to it by mistake stays there with
+every token.
 
 The guard's flag rests at a non-zero value and returns to it. A flag that returned to zero would
 earn a storage refund, and the forwarder's token balance returning to zero already earns one.
@@ -271,7 +466,7 @@ recipient already holds USDC, and one settlement of each kind is made before any
 Calldata cost moves by a few tens of gas with the bytes of the salt and the signature. Nothing has
 been measured on a public network.
 
-Measured on 2026-12-03 with Anvil 1.10.1, on the build recorded in
+Measured on 2026-12-07 with Anvil 1.10.1, on the build recorded in
 [`deployments/erc3009-forwarder-split.json`](deployments/erc3009-forwarder-split.json). Paris,
 Prague and Osaka give identical figures, so the first column holds for every fork Ethereum has run
 since the Merge. Amsterdam is the execution half of Glamsterdam, as Foundry 1.10.1 implements it.
@@ -279,13 +474,13 @@ since the Merge. Amsterdam is the execution half of Glamsterdam, as Foundry 1.10
 | Settlement | Paris to Osaka | Amsterdam |
 |---|---|---|
 | Plain `exact`: `transferWithAuthorization` to the merchant | 85,421 | 183,241 |
-| `split`, `eip3009`, named fee recipient | 118,247 | 223,867 |
-| `split`, `eip3009`, fee paid to the submitter | 118,019 | 223,639 |
-| `split`, `eip3009`, zero fee | 107,304 | 205,724 |
+| `split`, `eip3009`, named fee recipient | 118,267 | 223,887 |
+| `split`, `eip3009`, fee paid to the submitter | 118,007 | 223,627 |
+| `split`, `eip3009`, zero fee | 107,284 | 205,704 |
 | `split`, `eip3009-bytes`, named fee recipient (EOA payer) | 118,786 | 224,406 |
 
-A `split` settlement with a fee costs 32,826 gas more than a plain `exact` one up to Osaka, and
-40,626 more under Amsterdam.
+A `split` settlement with a fee costs 32,846 gas more than a plain `exact` one up to Osaka, and
+40,646 more under Amsterdam.
 
 ### Where the difference goes
 
@@ -301,9 +496,9 @@ Osaka:
 | Calls | 5,800 | 6,500 | 700 | Two more calls into USDC and the `authorizationState` check, all warm |
 | Account access | 5,200 | 7,900 | 2,700 | The forwarder's first touch of USDC, cold |
 | KECCAK256 | 798 | 1,836 | 1,038 | The EIP-712 commitment and the balance and authorization slots of more accounts |
-| Other opcodes | 5,643 | 14,944 | 9,301 | `settle`'s own code, the `authorizationState` check, and USDC running two more transfers |
+| Other opcodes | 5,643 | 14,964 | 9,321 | `settle`'s own code, the `authorizationState` check, and USDC running two more transfers |
 | Refunds and credits | 0 | −22,700 | −22,700 | The forwarder's balance back to zero (19,900); the guard flag back to its resting value (2,800) |
-| **Total** | **85,421** | **118,247** | **32,826** | |
+| **Total** | **85,421** | **118,267** | **32,846** | |
 
 Most of the difference is the two more token transfers and their events. The forwarder's balance
 going from zero to the total and back nets about 300, the guard about 2,300 and the
@@ -336,6 +531,8 @@ These were measured for a decision and are not repeated by `make gas`.
 - **The `authorizationState` check** added 1,951 to 1,991 gas to each kind of settlement, under
   both schedules, against the same build without it. Its first touch of USDC is cold, but the
   collection would make that access anyway, so the check costs no cold access of its own.
+- **`Settled` indexing the nonce** instead of the asset moved the figures by between −20 and +20
+  gas a settlement, from the reordered emit; the event costs the same.
 - **The reentrancy guard** nets 2,334. A flag resting at zero cost about 11,100 for each
   settlement, because its refund and the forwarder's balance refund together exceed the refund
   limit.
@@ -393,14 +590,12 @@ In the reference implementation:
 - **The fee recipient** defaults to the zero address on both sides. A facilitator that names no
   address is paid as whoever submits: the fee goes to the signer that sends the settlement.
 
-Paying whoever submits makes the fee a bounty. Where pending transactions are public, another
-party can copy a facilitator's transaction and collect it. The payer and the merchant are
-unaffected. The facilitator loses the fee and the gas of its reverted transaction, so on such a
-network it submits privately or names an address. The fee is paid to the immediate caller of
-`settle`: a facilitator that submits through another contract has the fee paid to that contract.
-
-A payment already settled by another party is reported as a used authorization, never as a
-success: `exact` requires that a consumed authorization produce a settlement failure.
+Paying whoever submits makes the fee open to whoever settles first. The payer and the merchant are
+unaffected by who that is: the payment goes where the payer signed, and a facilitator that finds
+someone else settled first reports the payment as settled by that transaction
+([Settled payments](#settled-payments-and-the-intent-salt)). A facilitator that wants the fee for
+itself names an address. The fee is paid to the immediate caller of `settle`: a facilitator that
+submits through another contract has the fee paid to that contract.
 
 ## Further security notes
 
@@ -411,8 +606,8 @@ These add to the security considerations of the EVM binding.
   can deploy the reference implementation there later, and the authorization then becomes
   executable until it expires, again only as the committed split. This is why a facilitator must
   check the forwarder's code before it advertises a network.
-- **Cancellation.** `cancelAuthorization` can front-run settlement and waste the submitter's gas.
-  It cannot redirect or take funds.
+- **Cancellation.** `cancelAuthorization` can consume the nonce before settlement. The payment then
+  fails as a used authorization with no `Settled` log, and nothing moves.
 - **Contract wallets.** The `bytes` overload works only where the token implements compatible
   bytes-signature verification. Whether a signature is valid is judged by the token's actual
   behaviour, through simulation, not by a generic ERC-1271 call made by the facilitator.

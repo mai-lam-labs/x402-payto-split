@@ -8,8 +8,7 @@ split, and the forwarder pays the merchant and the fee recipient in the transact
 the payment.
 
 The binding has two asset transfer methods, both ERC-3009 `ReceiveWithAuthorization`, which
-differ in how the signature reaches the token. It uses the `authorization` payment flow
-(verify → resource → settle). It defines what a forwarder must do
+differ in how the signature reaches the token. It defines what a forwarder must do
 ([Forwarder invariants](#invariants)) and names a reference implementation. It does not
 require any particular forwarder.
 
@@ -32,7 +31,8 @@ It signs nothing, so no authorization exists that could move its funds.
     "feeRecipient": "0x3333333333333333333333333333333333333333",
     "feeAmount": "10000",
     "assetTransferMethod": "eip3009",
-    "forwarder": "0x4444444444444444444444444444444444444444"
+    "forwarder": "0x4444444444444444444444444444444444444444",
+    "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
   }
 }
 ```
@@ -48,6 +48,7 @@ It signs nothing, so no authorization exists that could move its funds.
 | `extra.feeAmount` | Yes | uint256 decimal string | The fee. `feeRecipient` is paid at most this amount. MAY be `"0"`. MUST be less than `amount` |
 | `extra.assetTransferMethod` | Yes | `"eip3009"` \| `"eip3009-bytes"` | Forwarder and token entry point the facilitator MUST use ([Asset transfer methods](#asset-transfer-methods)) |
 | `extra.forwarder` | Yes | address | The forwarder the client signs to and the facilitator settles through |
+| `extra.intentSalt` | Yes | bytes32 hex string | The resource server's reference for the purchase. Covered by the commitment ([Intent salt](#intent-salt)) |
 
 `extra.name` and `extra.version` are untrusted server input. Clients and facilitators SHOULD
 validate token metadata onchain or against an operator-configured asset record.
@@ -63,6 +64,23 @@ refuse such a requirement.
 
 Before signing, a client SHOULD show the fee recipient and fee amount with the total, and SHOULD
 show a zero fee recipient as whoever settles the payment.
+
+### Intent salt
+
+`extra.intentSalt` is set by the resource server, and the client signs with it as given. It is the
+resource server's reference for what the payment buys. This scheme gives it no meaning, and every
+`bytes32` value is valid. A resource server MAY derive it from an order, a quote or the request,
+for example as a MAC under a key of its own, so that it can recognise its own salts later.
+
+A resource server SHOULD issue a fresh intent salt for each purchase. Two payments that agree in
+the salt and in every other commitment input have the same nonce, and only one of them can settle.
+
+A client that has its own record of what it is paying for, such as an invoice or an order it
+placed, SHOULD check that `extra.intentSalt` is the one it expects before signing, and refuse the
+requirement if it is not.
+
+A resource server that binds payments to requests MUST check, before it serves a request, that the
+intent salt in `accepted` is one it issued for that request.
 
 ## Asset transfer methods
 
@@ -111,18 +129,15 @@ wallet needs `eip3009-bytes`.
       "value": "5010000",
       "validAfter": "1700000000",
       "validBefore": "1700003600",
-      "nonce": "0x5a19b4dded9ac5e9458684a0120a0f2f1a33d248526ad44ca33b8773b9d20984",
-      "intentSalt": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"
+      "nonce": "0x5a19b4dded9ac5e9458684a0120a0f2f1a33d248526ad44ca33b8773b9d20984"
     }
   }
 }
 ```
 
-`intentSalt` is a `bytes32` chosen by the client. It is carried on the wire but is not part of the
-EIP-712 `ReceiveWithAuthorization` type. It is an input to the derived `nonce`, which is signed.
-This scheme gives it no meaning, and every `bytes32` value is valid. The one constraint is that the
-nonce it produces MUST NOT already be used for the payer. Two payments that agree in every other
-commitment input therefore need different salts.
+`authorization` has the fields of `exact`'s ERC-3009 authorization. The intent salt reaches the
+commitment through the requirements, echoed in `accepted.extra.intentSalt`, and not through the
+payload.
 
 ### Commitment
 
@@ -144,8 +159,10 @@ Split(address asset,address from,address payTo,uint256 amount,address feeRecipie
 | `Split` field | Source |
 |---|---|
 | `asset`, `payTo`, `amount` | `PaymentRequirements` |
-| `feeRecipient`, `feeAmount` | `PaymentRequirements.extra` |
-| `from`, `validAfter`, `validBefore`, `intentSalt` | `payload.authorization` |
+| `feeRecipient`, `feeAmount`, `intentSalt` | `PaymentRequirements.extra` |
+| `from`, `validAfter`, `validBefore` | `payload.authorization` |
+
+The requirements fix what is bought and the payer fixes who pays and when.
 
 The field names are those of the wire format. `amount` is the total, and the merchant's share is
 `amount − feeAmount`. The forwarder's own address is in the domain, which is what tells one
@@ -169,15 +186,15 @@ report the first one that fails.
 1. `PaymentRequirements.scheme` and `accepted.scheme` are both `split`; `accepted.network` and
    `accepted.asset` equal those of the requirements; the network is `eip155:<chainId>`.
 2. The payload has `signature` and an `authorization` carrying `from`, `to`, `value`, `validAfter`,
-   `validBefore`, `nonce` and `intentSalt`.
-3. `extra` carries `name`, `version`, `feeRecipient`, `feeAmount`, `forwarder` and an
-   `assetTransferMethod` this facilitator supports for `asset`. `extra.forwarder` is a forwarder
+   `validBefore` and `nonce`.
+3. `extra` carries `name`, `version`, `feeRecipient`, `feeAmount`, `forwarder`, `intentSalt` and
+   an `assetTransferMethod` this facilitator supports for `asset`. `extra.forwarder` is a forwarder
    this facilitator supports.
 4. The forwarder has, on this chain, the runtime code this facilitator expects for it.
 5. `authorization.to` equals `extra.forwarder`.
 6. `payTo`, `from` and `asset` are non-zero; `asset` has code.
 7. `feeAmount < amount`, and `authorization.value == amount`.
-8. `intentSalt` is a `bytes32` value.
+8. `extra.intentSalt` is a `bytes32` value.
 9. The commitment recomputed per [Commitment](#commitment) equals `authorization.nonce`.
 10. For `eip3009`, the signature is 65 bytes. For `eip3009-bytes`, the signature is non-empty.
 11. `validAfter < now < validBefore`, with enough time left to submit settlement, and the validity
@@ -201,9 +218,21 @@ fee recipient or fee amount it does not accept, at `/verify` or at settlement, a
 `invalid_split_evm_fee_not_accepted`. Accepting a payment at `/verify` does not oblige it to
 settle.
 
+The facilitator builds the commitment from the resource server's `PaymentRequirements`, so the
+intent salt it checks is the resource server's. It does not interpret the salt.
+
+Rule 12 applies even when a [settled payment](#settled-payments) exists for the nonce: a payment
+that has already settled is not verified again. Because the nonce commits to the intent salt, a
+used nonce for a salt the resource server issued for one purchase means that purchase's
+authorization has been used: it has settled, or the payer has cancelled it or spent the nonce on
+another authorization. A resource server can take `invalid_split_evm_authorization_used` from
+`/verify` as that answer; `/settle` tells settlement from cancellation and identifies the
+transaction.
+
 Verification MUST NOT mutate chain state. Settlement MUST repeat all state-sensitive verification,
 because an authorization can be used, cancelled, expire, or lose sufficient balance after
-`/verify`.
+`/verify`. At settlement, a used nonce is handled as in [Settled payments](#settled-payments),
+even when the payment now fails another rule, such as an expired window.
 
 ## Settlement
 
@@ -229,11 +258,11 @@ interface IERC3009ForwarderSplit {
     function settle(Split calldata split, bytes calldata signature) external;
 
     event Settled(
-        address indexed asset,
+        bytes32 indexed nonce,
         address indexed payTo,
         address indexed feeRecipient,
+        address asset,
         address from,
-        bytes32 nonce,
         uint256 amount,
         uint256 feeAmount
     );
@@ -245,7 +274,9 @@ Any contract can report it, so a verifier MUST NOT take it as evidence that an a
 conformant forwarder.
 
 In `Settled`, `feeRecipient` is the address the fee was paid to and `feeAmount` the fee paid. The
-fee recipient is the caller of `settle` when `split.feeRecipient` was the zero address.
+fee recipient is the caller of `settle` when `split.feeRecipient` was the zero address. `nonce` is
+indexed so that a settlement can be found by its commitment alone. The commitment already binds the
+asset, the chain and the forwarder, so `asset` is not indexed.
 
 An implementation MAY expose other functions. The reference forwarder has a public `computeNonce`
 that returns the [commitment](#commitment) for the given inputs on the chain and forwarder it is
@@ -253,13 +284,32 @@ called on. It is not part of the interface.
 
 The facilitator calls the overload selected by `assetTransferMethod`.
 
-The facilitator MUST check transaction success and a `Settled` event with the payment's nonce,
-whose amounts satisfy [invariant 4](#invariants), before reporting successful settlement. It SHOULD
-also check that the token emitted the ERC-3009 `AuthorizationUsed` event for `from` and that
-nonce. If the transaction is broadcast but its confirmation cannot be
-established, the facilitator MAY return `settlement_pending` with the transaction hash. When the
-same payment is then settled again, it SHOULD reconcile against the transaction it already
-broadcast instead of verifying and broadcasting a second time.
+### Settled payments
+
+A payment is settled when the chain holds a `Settled` log emitted by `extra.forwarder` with the
+payment's nonce, whose amounts satisfy [invariant 4](#invariants), whoever submitted the
+transaction. A conformant forwarder emits at most one such log for a nonce
+([invariant 7](#invariants)).
+
+ERC-3009 nonces are shared by every authorization function of the token and by
+`cancelAuthorization`, so a used nonce, or an `AuthorizationUsed` event, does not show that the
+payment was made. An unused nonce shows that it was not.
+
+The facilitator MUST find that log before reporting successful settlement. When the nonce is used
+at settlement, before broadcasting or because the facilitator's own transaction reverted, the
+facilitator MUST look for the log. If it finds one, it reports successful settlement of that log.
+If it finds none in the blocks it searches, it reports `invalid_split_evm_authorization_used`. If
+it cannot complete the lookup, it reports `invalid_split_evm_settlement_unknown`. A successful
+`SettleResponse` carries, in `transaction`, the hash of the transaction that emitted the log.
+
+Settlement is idempotent. Every request to settle a payment whose `Settled` log the facilitator
+finds gets the same successful response, which identifies the same log, whoever submitted the
+transaction and however many times it is asked.
+
+If the transaction is broadcast but its confirmation cannot be established, the facilitator MAY
+return `settlement_pending` with the transaction hash. When the same payment is then settled again,
+it SHOULD reconcile against the transaction it already broadcast instead of verifying and
+broadcasting a second time.
 
 ## Forwarder
 
@@ -281,13 +331,21 @@ built. A conformant forwarder:
 4. On success, MUST have paid out exactly `amount`, at most `feeAmount` of it to the fee
    recipient and the rest to `payTo`. It MUST emit `Settled` with that recipient, `amount` and the
    fee paid. The fee recipient is `feeRecipient`, or the caller of `settle` when `feeRecipient` is
-   the zero address. If the collection or either transfer fails, the whole call MUST revert.
+   the zero address. If the check in invariant 7, the collection or either transfer fails, the
+   whole call MUST revert.
 5. MUST NOT reject a payment for a zero `feeAmount`, a zero `feeRecipient`, any value of
    `intentSalt`, or a `payTo` that is also the fee recipient. It MUST NOT make a transfer of a
    zero amount.
 6. MUST NOT have an upgrade mechanism, a setting or a privileged caller that can change how the
    nonce is computed, how much is collected, which addresses are paid, or the least `payTo` is
    paid.
+7. MUST revert, before collecting, when the token's `authorizationState(from, nonce)` reports the
+   authorization as used or cancelled.
+
+Invariant 7 makes a `Settled` log mean that the payment was collected. Some ERC-3009 tokens return
+without reverting when `receiveWithAuthorization` is given an authorization that was already used
+or cancelled. A forwarder that did not check would then pay out of any balance of the token it
+held, and emit `Settled` again for a nonce that already has one.
 
 Invariant 4 makes `feeAmount` a ceiling, and so the merchant's share, `amount − feeAmount`, a
 floor: a forwarder may pass some or all of the fee to the merchant. The payer is charged exactly
@@ -391,34 +449,64 @@ The scheme uses the standard x402 error codes plus the following.
 |---|---|
 | `invalid_split_evm_scheme` | The scheme is not `split` |
 | `invalid_split_evm_network_mismatch` | The payload's network or asset does not match the requirements |
-| `invalid_split_evm_payload_format` | The payload lacks `signature`, an authorization field or `intentSalt`, or one is not of its type |
+| `invalid_split_evm_payload_format` | The payload lacks `signature` or an authorization field, or one is not of its type |
 | `invalid_split_evm_extra` | `extra` lacks a required field or has a malformed one, `amount` is malformed, or `feeAmount` equals or exceeds `amount` |
 | `invalid_split_evm_forwarder` | `extra.forwarder` is not a forwarder this facilitator supports, or its runtime code is not the expected code |
 | `invalid_split_evm_recipient_mismatch` | `authorization.to` is not the forwarder |
 | `invalid_split_evm_recipients` | `payTo` or `asset` is not an address, or `payTo`, `from` or `asset` fails verification rule 6 |
 | `invalid_split_evm_amount_mismatch` | `authorization.value` does not equal `amount` |
-| `invalid_split_evm_intent_salt` | `intentSalt` is not a `bytes32` value |
+| `invalid_split_evm_intent_salt` | `extra.intentSalt` is not a `bytes32` value |
 | `invalid_split_evm_nonce_mismatch` | The recomputed commitment does not equal `authorization.nonce` |
 | `invalid_split_evm_valid_after` | The authorization is not yet valid |
-| `invalid_split_evm_valid_before` | The authorization has expired or leaves too little time to settle |
+| `invalid_split_evm_valid_before` | The authorization has expired, leaves too little time to settle, or is valid for longer than this facilitator accepts |
 | `invalid_split_evm_signature` | The signature is invalid for the selected method |
 | `invalid_split_evm_unsupported_asset_transfer_method` | The asset, or the method for that asset, is not one this facilitator supports |
 | `invalid_split_evm_fee_not_accepted` | The fee recipient or fee amount is not acceptable to this facilitator |
-| `invalid_split_evm_authorization_used` | The authorization nonce is already used or cancelled |
+| `invalid_split_evm_authorization_used` | The authorization nonce is already used or cancelled and, at settlement, no matching `Settled` log was found |
+| `invalid_split_evm_settlement_unknown` | At settlement, the facilitator could not complete the lookup for a matching `Settled` log |
 | `invalid_split_evm_simulation_failed` | Simulation of the settlement call reverted |
-| `invalid_split_evm_transaction_reverted` | The settlement transaction reverted, or the expected `Settled` or `AuthorizationUsed` event is missing |
+| `invalid_split_evm_transaction_reverted` | The settlement transaction reverted and no matching `Settled` log was found, or it succeeded without one |
 
 `insufficient_funds`, `invalid_network` and `settlement_pending` keep their standard names.
 
 ## Security Considerations
 
-- **Authorization scope.** The payer signs a nonce binding the total, the fee, the merchant and
-  the fee recipient, which may be whoever submits the settlement. Only the forwarder can
-  execute the authorization, and neither the facilitator nor the resource server can move the
-  payer's funds other than as the payer signed.
-- **Replay.** ERC-3009 nonces are single-use per `(from, nonce)`. A consumed nonce produces a
-  settlement failure. The commitment's EIP-712 domain includes the chain and the forwarder, so a
-  signature is not valid on another chain or through another forwarder.
+- **Authorization scope.** The payer signs a nonce binding the total, the fee, the merchant, the
+  fee recipient, which may be whoever submits the settlement, and the resource server's intent
+  salt. Only the forwarder can execute the authorization, and neither the facilitator nor the
+  resource server can move the payer's funds other than as the payer signed.
+- **Replay.** ERC-3009 nonces are single-use per `(from, nonce)`, and a conformant forwarder emits
+  at most one `Settled` log for a nonce, so a payment settles at most once and every request to
+  settle it gets the same answer. The commitment's EIP-712 domain includes the chain and the
+  forwarder, so a signature is not valid on another chain or through another forwarder.
+- **Request binding.** Until it settles, a payment pays for any request it is presented with, at
+  any resource server that accepts its terms. A resource server binds it to one request by issuing
+  a fresh intent salt for that request and checking the salt before serving
+  ([Intent salt](#intent-salt)). A client that checks the salt against its own record of the
+  purchase cannot be made to pay for a different one by a requirement altered in transit.
+- **Duplicate delivery.** Settlement reports a settled payment as settled to every request, so it
+  does not stop one payment being served twice. A resource server SHOULD claim each payment's nonce
+  atomically, across every process that accepts payments for its `payTo`, before it executes the
+  resource, and hold the claim until the settlement is confirmed. Where it issues one intent salt
+  per purchase and reuses it when the client asks again, it can claim the salt instead, which also
+  stops a second payment the client signed for the same purchase. What it does with a later
+  presentation of the same payment, such as refusing it or returning the stored result, is its own
+  policy.
+- **Public payments.** Once a settlement is broadcast, the whole payment payload can be rebuilt from
+  the transaction and the requirements. A resource server that returns a result again for a
+  re-presented payment SHOULD therefore require something that is not on chain, such as the
+  client's [`payment-identifier`](../../extensions/payment_identifier.md) `id`. It MAY commit to
+  that `id` in the intent salt. For example, the client sends the same `id` with its first request
+  in an
+  [`Idempotency-Key`](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/)
+  header, and the resource server sets the intent salt to a hash of the `id`, the method and the
+  resource. The intent salt MUST NOT be the `id` itself, because the salt becomes public. Making
+  the `id` hard to guess is the client's concern, as the extension's recommendation of a UUID v4
+  reflects.
+- **Named fee recipients.** If a resource server issues a second requirement for the same purchase
+  with a different fee recipient, for example to settle through another facilitator, and gives it
+  the same intent salt, the client signs a second payment and both can settle. The resource server
+  reconciles them by the intent salt.
 - **Settlement atomicity.** The payer's transfer and both legs happen in one call. If either leg
   fails, the whole transaction reverts and the authorization stays unused.
 - **Forwarder trust.** The authorization lets the contract at `extra.forwarder` take the whole
@@ -427,11 +515,12 @@ The scheme uses the standard x402 error codes plus the following.
   or use unexpected signature semantics. Which assets a facilitator supports is its own policy.
 - **Open settlement.** Where anyone may call `settle`, anyone who obtains a payload may settle it,
   before the resource is served if they choose. With a zero `feeRecipient` they are also paid the
-  fee, so where pending transactions are public a facilitator's transaction can be copied. The
-  payer's funds still go only where the payer's signature says.
+  fee. The facilitator then reports the payment as settled by their transaction, and the payer's
+  funds still go only where the payer's signature says.
 
 ## Version History
 
 | Version | Date       | Changes       | Authors |
 | ------- | ---------- | ------------- | ------- |
 | v1.0    | 2026-11-29 | Initial draft | @HarryR |
+| v1.1    | 2026-12-06 | Intent salt set by the resource server; idempotent settlement; forwarder invariant 7; `Settled` indexes the nonce | @HarryR |

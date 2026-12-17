@@ -6,7 +6,7 @@ between a merchant and one fee recipient in a single transaction: the payer sign
 a forwarder contract. The reference forwarder lets anyone settle it.
 
 It is a response to [x402 PR #2886](https://github.com/x402-foundation/x402/pull/2886), which
-proposes the same mechanism as a method of the `exact` scheme. The mechanism is kept. Two things
+proposes the same mechanism as a method of the `exact` scheme. The mechanism is kept. Three things
 change:
 
 - **One forwarder for everyone.** PR #2886 deploys a forwarder per token and fee receiver. Here
@@ -18,6 +18,12 @@ change:
   recognise as a plain transfer to `payTo`. Under PR #2886 that is a transfer of the whole payment
   to the forwarder, which cannot release it. `make repro-stranding` shows this with the unmodified
   x402 SDK. A separate scheme identifier is skipped by clients that do not implement it.
+- **A settled payment is reported as settled.** Under `exact` a payment that someone else
+  submitted first, or that settled before its reply was lost, is reported as failed. Here the
+  forwarder emits one `Settled` log per payment, so settlement gives the same answer whoever
+  submitted it and however often it is asked, and the resource server's intent salt in the
+  signature says which request a payment is for
+  ([`DESIGN.md`](DESIGN.md#settled-payments-and-the-intent-salt)).
 
 ## Documents
 
@@ -54,7 +60,7 @@ change:
 Everything above is implemented and passes `make check`. Nothing is audited, the forwarder
 address is provisional, and the specification is a draft, proposed upstream in
 [x402 PR #4532](https://github.com/x402-foundation/x402/pull/4532). Release
-[v0.3.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.3.0) is a pre-release
+[v0.4.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.4.0) is a pre-release
 of the forwarder's deployment files, with attested build provenance. A facilitator publishes a
 suggested fee schedule in `/supported`, and the reference resource server prices from it. A quote
 for one particular payment is outside the scheme. [`TODO.md`](TODO.md) lists the remaining work,

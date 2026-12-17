@@ -17,7 +17,10 @@ import {
 import { ExactEvmScheme as ExactEvmClient } from "../forks/x402/typescript/packages/mechanisms/evm/src/exact/client/scheme.ts";
 import { ExactEvmScheme as ExactEvmFacilitator } from "../forks/x402/typescript/packages/mechanisms/evm/src/exact/facilitator/scheme.ts";
 import { SplitEvmScheme as SplitClient } from "../forks/x402/typescript/packages/mechanisms/evm/src/split/client/index.ts";
-import { SplitEvmScheme as SplitFacilitator } from "../forks/x402/typescript/packages/mechanisms/evm/src/split/facilitator/index.ts";
+import {
+  SplitEvmScheme as SplitFacilitator,
+  splitSettledLogReader,
+} from "../forks/x402/typescript/packages/mechanisms/evm/src/split/facilitator/index.ts";
 import { SplitEvmScheme as SplitServer } from "../forks/x402/typescript/packages/mechanisms/evm/src/split/server/index.ts";
 import {
   encodeSplitSettlement,
@@ -28,11 +31,14 @@ import {
   ROOT,
   USDC,
   check,
+  encodeAbiParameters,
   hashTypedData,
+  keccak256,
   parseAbi,
   parseSignature,
   setUpLocalChain,
   toFunctionSelector,
+  toHex,
   type Address,
   type Hex,
 } from "./local-chain.ts";
@@ -54,6 +60,8 @@ const ASSETS = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = any;
 
+const BYTES32 = /^0x[0-9a-f]{64}$/;
+
 /** Runs every end-to-end case and exits non-zero when a check fails. */
 async function main(): Promise<void> {
   const chain = await setUpLocalChain();
@@ -62,9 +70,13 @@ async function main(): Promise<void> {
 
   // --- Facilitator: paid at FEE_RECIPIENT, lists USDC for both methods with a flat fee of FEE.
   // It has no fee policy of its own, so it accepts a fee that meets its published schedule.
+  // Finds the forwarder's Settled log for a nonce, to report a payment someone else settled. Anvil
+  // mines each block at least a second after the last.
+  const settledLogs = splitSettledLogReader(publicClient as never, { blockTime: 1 });
   const splitFacilitator = await SplitFacilitator.create(chain.facilitatorSigner, {
     feeRecipient: FEE_RECIPIENT,
     assets: ASSETS,
+    settledLogs,
   });
   const facilitator = new x402Facilitator().register(NETWORK, splitFacilitator);
   const facilitatorClient = {
@@ -82,13 +94,20 @@ async function main(): Promise<void> {
       mimeType: "application/json",
     },
   };
-  const makeServer = async (assetTransferMethod: "eip3009" | "eip3009-bytes", through: Loose = facilitatorClient) => {
+  const makeServer = async (
+    assetTransferMethod: "eip3009" | "eip3009-bytes",
+    through: Loose = facilitatorClient,
+    options: { routes?: Loose; intentSalt?: Loose } = {},
+  ) => {
     const resourceServer = new x402ResourceServer(through as never);
-    resourceServer.register(NETWORK, new SplitServer({ assetTransferMethod }) as never);
+    resourceServer.register(
+      NETWORK,
+      new SplitServer({ assetTransferMethod, intentSalt: options.intentSalt }) as never,
+    );
     await resourceServer.initialize();
     return {
       resourceServer,
-      http: new x402HTTPResourceServer(resourceServer, route as never),
+      http: new x402HTTPResourceServer(resourceServer, (options.routes ?? route) as never),
     };
   };
   const vrsServer = await makeServer("eip3009");
@@ -99,22 +118,37 @@ async function main(): Promise<void> {
    *
    * @param server - The HTTP resource server
    * @param paymentSignature - Value of the PAYMENT-SIGNATURE header, if any
+   * @param options - Method, path and Idempotency-Key header
+   * @param options.method - The HTTP method
+   * @param options.path - The request path
+   * @param options.idempotencyKey - Value of the Idempotency-Key header, if any
    * @returns The server's decision
    */
-  const request = (server: x402HTTPResourceServer, paymentSignature?: string) =>
-    server.processHTTPRequest({
+  const request = (
+    server: x402HTTPResourceServer,
+    paymentSignature?: string,
+    options: { method?: string; path?: string; idempotencyKey?: string } = {},
+  ) => {
+    const method = options.method ?? "GET";
+    const path = options.path ?? "/api/protected";
+    return server.processHTTPRequest({
       adapter: {
-        getHeader: (name: string) =>
-          name.toUpperCase() === "PAYMENT-SIGNATURE" ? paymentSignature : undefined,
-        getMethod: () => "GET",
-        getPath: () => "/api/protected",
-        getUrl: () => "https://merchant.example/api/protected",
+        getHeader: (name: string) => {
+          const header = name.toUpperCase();
+          if (header === "PAYMENT-SIGNATURE") return paymentSignature;
+          if (header === "IDEMPOTENCY-KEY") return options.idempotencyKey;
+          return undefined;
+        },
+        getMethod: () => method,
+        getPath: () => path,
+        getUrl: () => `https://merchant.example${path}`,
         getAcceptHeader: () => "application/json",
         getUserAgent: () => "split-e2e/1.0",
       },
-      path: "/api/protected",
-      method: "GET",
+      path,
+      method,
     } as never) as Promise<Loose>;
+  };
 
   /**
    * Performs the whole paid request: 402, payment, verification and settlement.
@@ -152,13 +186,17 @@ async function main(): Promise<void> {
    * @returns The requirement and the signed payment
    */
   const signFor = async (client: x402Client, overrides: (r: Loose) => Loose = r => r) => {
-    const [built] = (await vrsServer.resourceServer.buildPaymentRequirements({
+    const built = (await vrsServer.resourceServer.buildPaymentRequirements({
       scheme: "split",
       payTo: MERCHANT,
       price: "$0.10",
       network: NETWORK,
     } as never)) as Loose[];
-    const requirements = overrides(built);
+    // The 402 issues the intent salt.
+    const issued = await vrsServer.resourceServer.createPaymentRequiredResponse(built, {
+      url: "https://merchant.example/api/protected",
+    } as never);
+    const requirements = overrides(issued.accepts[0]);
     const payload = (await client.createPaymentPayload({
       x402Version: 2,
       resource: { url: "https://merchant.example/api/protected" },
@@ -210,6 +248,11 @@ async function main(): Promise<void> {
     "requirement carries the fee recipient and the fee from the facilitator's /supported entry",
   );
   check(paid1.requirements.extra.forwarder === forwarder, "the requirement names the facilitator's forwarder");
+  check(BYTES32.test(paid1.requirements.extra.intentSalt), "the 402 issued an intent salt");
+  check(
+    !("intentSalt" in paid1.payload.payload.authorization),
+    "the authorization has exactly exact's fields: the salt travels in the requirement",
+  );
   check(paid1.payload.payload.authorization.to === forwarder, "client signed to that forwarder");
   check((await balance(payer.address)) === before1.payer - TOTAL, "payer paid the total");
   check((await balance(MERCHANT)) === before1.merchant + PRICE, "merchant received the price");
@@ -241,8 +284,14 @@ async function main(): Promise<void> {
     paid1.payload,
     paid1.requirements,
     "invalid_split_evm_authorization_used",
-    "facilitator refused the replay",
+    "facilitator refused the replay at /verify",
   );
+  const settledAgain = await facilitator.settle(paid1.payload, paid1.requirements);
+  check(
+    settledAgain.success === true && settledAgain.transaction === events1[0].transactionHash,
+    "settling it again, as after a lost response, reports the same settlement",
+  );
+  check((await settledEvents()).length === 1, "and nothing was settled a second time");
 
   // ============================================================================================
   console.log("\nCase 3: a contract wallet pays with an arbitrary 65-byte signature");
@@ -360,7 +409,7 @@ async function main(): Promise<void> {
           feeAmount: FEE,
           validAfter: BigInt(auth.validAfter),
           validBefore: BigInt(auth.validBefore),
-          intentSalt: auth.intentSalt,
+          intentSalt: open.requirements.extra.intentSalt,
           chainId: 1n,
           forwarder,
         },
@@ -405,6 +454,7 @@ async function main(): Promise<void> {
     await SplitFacilitator.create(chain.facilitatorSigner, {
       feeRecipient: FEE_RECIPIENT,
       assets: { [NETWORK]: { [USDC]: { eip3009: {} } } },
+      settledLogs,
     }),
   );
   const zeroFee = await signFor(eoaClient, r => ({
@@ -456,6 +506,12 @@ async function main(): Promise<void> {
     "invalid_split_evm_authorization_used",
     "a cancelled authorization is refused",
   );
+  const cancelledSettle = await facilitator.settle(cancelled.payload, cancelled.requirements);
+  check(
+    cancelledSettle.success === false &&
+      cancelledSettle.errorReason === "invalid_split_evm_authorization_used",
+    "settling it reports the authorization used: the nonce is used and no Settled log exists",
+  );
 
   const pending = await signFor(eoaClient);
   const payerBefore6 = await balance(payer.address);
@@ -483,6 +539,7 @@ async function main(): Promise<void> {
     await SplitFacilitator.create(chain.facilitatorSigner, {
       feeRecipient: FEE_RECIPIENT,
       assets: ASSETS,
+      settledLogs,
     });
   } catch {
     created = false;
@@ -554,7 +611,10 @@ async function main(): Promise<void> {
   console.log("\nCase 8: the fee is paid to whoever submits the settlement");
   const [submitterAddress] = chain.facilitatorSigner.getAddresses() as Address[];
   // This facilitator names no fee recipient, so it advertises the zero address.
-  const submitterScheme = await SplitFacilitator.create(chain.facilitatorSigner, { assets: ASSETS });
+  const submitterScheme = await SplitFacilitator.create(chain.facilitatorSigner, {
+    assets: ASSETS,
+    settledLogs,
+  });
   const submitterFacilitator = new x402Facilitator().register(NETWORK, submitterScheme);
   const submitterServer = await makeServer("eip3009", {
     verify: (p: Loose, r: Loose) => submitterFacilitator.verify(p, r),
@@ -606,7 +666,7 @@ async function main(): Promise<void> {
     bystander: await balance(bystander.account.address),
     submitter: await balance(submitterAddress),
   };
-  await mined(
+  const bystanderSettlement = await mined(
     await bystander.sendTransaction({
       to: forwarder,
       data: encodeSplitSettlement(
@@ -619,7 +679,7 @@ async function main(): Promise<void> {
           feeAmount: FEE,
           validAfter: BigInt(openAuth.validAfter),
           validBefore: BigInt(openAuth.validBefore),
-          intentSalt: openAuth.intentSalt,
+          intentSalt: openFee.requirements.extra.intentSalt,
           chainId: 1n,
           forwarder,
         },
@@ -634,12 +694,335 @@ async function main(): Promise<void> {
       (await balance(submitterAddress)) === before8b.submitter,
     "a third party that settles first is paid the fee, and the merchant is paid as committed",
   );
+  const reported = await submitterFacilitator.settle(openFee.payload, openFee.requirements);
+  check(
+    reported.success === true && reported.transaction === bystanderSettlement.transactionHash,
+    "the facilitator then reports the payment as settled, by the third party's transaction",
+  );
+  const reportedAgain = await submitterFacilitator.settle(openFee.payload, openFee.requirements);
+  check(
+    JSON.stringify(reportedAgain) === JSON.stringify(reported),
+    "and gives the same answer when asked again",
+  );
+  snapshot = await testClient.snapshot();
+  await testClient.increaseTime({ seconds: 86_400 });
+  await testClient.mine({ blocks: 1 });
+  check(
+    JSON.stringify(await submitterFacilitator.settle(openFee.payload, openFee.requirements)) ===
+      JSON.stringify(reported),
+    "and the same answer once the chain has passed the payment's validity window",
+  );
+  await testClient.revert({ id: snapshot });
   await expectRefusal(
     openFee.payload,
     openFee.requirements,
     "invalid_split_evm_authorization_used",
-    "the facilitator then finds the authorization used",
+    "verification stays strict: a settled payment is not verified again",
     submitterFacilitator,
+  );
+
+  // ============================================================================================
+  console.log("\nCase 9: a resource server that binds each payment to its request");
+  // The reference resource server: the salt commits to the client's payment identifier, sent as
+  // Idempotency-Key on the first request and as payment-identifier with the payment, and to the
+  // method and the resource. Its check and its claims are its own, not the SDK's.
+  const saltFor = (id: string, method: string, url: string) =>
+    keccak256(
+      encodeAbiParameters([{ type: "string" }, { type: "string" }, { type: "string" }], [id, method, url]),
+    );
+  const paymentIdOf = (payment: Loose): string | undefined =>
+    payment?.extensions?.["payment-identifier"]?.info?.id;
+  const report = { scheme: "split", payTo: MERCHANT, price: "$0.10", network: NETWORK };
+  const bound = await makeServer("eip3009", facilitatorClient, {
+    routes: {
+      "GET /reports/q3": { accepts: report, description: "A report", mimeType: "application/json" },
+      "GET /reports/q4": { accepts: report, description: "Another report", mimeType: "application/json" },
+      "POST /reports/generate": { accepts: report, description: "A generated report", mimeType: "application/json" },
+    },
+    intentSalt: ({ resource, paymentPayload, transportContext }: Loose) => {
+      const { method, adapter } = transportContext.request;
+      const id = paymentPayload ? paymentIdOf(paymentPayload) : adapter.getHeader("Idempotency-Key");
+      return id ? saltFor(id, method, resource.url) : toHex(crypto.getRandomValues(new Uint8Array(32)));
+    },
+  });
+  // One claim per salt, with the payment identifier and, once served, the stored result.
+  const claims = new Map<string, { id?: string; result?: Loose }>();
+  // A retry of a payment already served skips verification, which would refuse the used nonce.
+  bound.resourceServer.onBeforeVerify(async ({ paymentPayload, requirements }: Loose) => {
+    const claim = claims.get(requirements.extra.intentSalt);
+    if (claim?.result && claim.id === paymentIdOf(paymentPayload)) {
+      return { skip: true, result: { isValid: true, payer: paymentPayload.payload.authorization.from } };
+    }
+  });
+  const boundClient = new x402HTTPClient(eoaClient);
+  /** Gets the 402 for a request and signs a payment carrying the client's identifier. */
+  const signBound = async (method: string, path: string, id: string) => {
+    const challenge = await request(bound.http, undefined, { method, path, idempotencyKey: id });
+    check(challenge.type === "payment-error" && challenge.response.status === 402, `${method} ${path} answered 402`);
+    const paymentRequired = boundClient.getPaymentRequiredResponse(
+      (name: string) => challenge.response.headers[name],
+      challenge.response.body,
+    );
+    const payment = (await boundClient.createPaymentPayload(paymentRequired)) as Loose;
+    payment.extensions = { ...payment.extensions, "payment-identifier": { info: { required: true, id } } };
+    return { requirements: paymentRequired.accepts[0] as Loose, payment };
+  };
+  /** Presents a payment with a request, as the merchant's framework would. */
+  const presentBound = async (method: string, path: string, id: string | undefined, payment: Loose) =>
+    request(bound.http, (await boundClient.encodePaymentSignatureHeader(payment))["PAYMENT-SIGNATURE"], {
+      method,
+      path,
+      idempotencyKey: id,
+    });
+  /** Claims a verified payment's salt: one purchase, one claim. */
+  const claimBound = (decision: Loose): "claimed" | "stored" | "in progress" | "refused" => {
+    const salt = decision.paymentRequirements.extra.intentSalt;
+    const id = paymentIdOf(decision.paymentPayload);
+    const existing = claims.get(salt);
+    if (!existing) {
+      claims.set(salt, { id });
+      return "claimed";
+    }
+    if (existing.id !== id) return "refused";
+    return existing.result ? "stored" : "in progress";
+  };
+  /** Runs the resource for a claimed payment, settles it and stores the result. */
+  const serveBound = async (decision: Loose, body: unknown) => {
+    const settlement = (await bound.http.processSettlement(
+      decision.paymentPayload,
+      decision.paymentRequirements,
+      200,
+    )) as Loose;
+    check(settlement.success === true, "the merchant settled the payment");
+    claims.get(decision.paymentRequirements.extra.intentSalt)!.result = { body, settlement };
+  };
+
+  const idQ3 = "pay_3f2a9c41b7e04d55a1c8e6f09b2d7a13";
+  const q3 = await signBound("GET", "/reports/q3", idQ3);
+  check(
+    q3.requirements.extra.intentSalt === saltFor(idQ3, "GET", "https://merchant.example/reports/q3"),
+    "the salt is keccak256(abi.encode(id, method, resource URL))",
+  );
+  const asked = await signBound("GET", "/reports/q3", idQ3);
+  check(
+    asked.requirements.extra.intentSalt === q3.requirements.extra.intentSalt,
+    "asking again with the same Idempotency-Key gives the same salt: the same purchase",
+  );
+  const events9 = (await settledEvents()).length;
+  const payer9 = await balance(payer.address);
+  const first9 = await presentBound("GET", "/reports/q3", idQ3, q3.payment);
+  check(first9.type === "payment-verified", "the paid request is verified");
+  check(claimBound(first9) === "claimed", "the merchant claims the salt before running the resource");
+  await serveBound(first9, { report: "q3" });
+  check((await balance(payer.address)) === payer9 - TOTAL, "the payer paid once");
+
+  const retry9 = await presentBound("GET", "/reports/q3", idQ3, q3.payment);
+  check(
+    retry9.type === "payment-verified" && claimBound(retry9) === "stored",
+    "a retry after a lost response, with the same payment and id, gets the stored result",
+  );
+  check(
+    (await settledEvents()).length === events9 + 1 && (await balance(payer.address)) === payer9 - TOTAL,
+    "and is neither settled nor charged again",
+  );
+
+  const resigned = await boundClient.createPaymentPayload({
+    x402Version: 2,
+    resource: { url: "https://merchant.example/reports/q3" },
+    accepts: [q3.requirements],
+  } as never) as Loose;
+  resigned.extensions = { "payment-identifier": { info: { required: true, id: idQ3 } } };
+  const second9 = await presentBound("GET", "/reports/q3", idQ3, resigned);
+  check(
+    second9.type === "payment-verified" && claimBound(second9) === "stored",
+    "a second payment signed for the same purchase meets the claimed salt and is never settled",
+  );
+  check((await balance(payer.address)) === payer9 - TOTAL, "so the payer is charged once");
+
+  const rebuilt = { ...q3.payment, extensions: { "payment-identifier": { info: { required: true, id: "pay_0000000000000000" } } } };
+  const lifted = await presentBound("GET", "/reports/q3", undefined, rebuilt);
+  check(
+    lifted.type === "payment-error",
+    "the same payment rebuilt from the chain, without its id, does not match the salt and is refused",
+  );
+
+  const idQ4 = "pay_9b1e0c7d5a3f48e6b2c4d6e8f0a1b3c5";
+  const forQ3 = await signBound("GET", "/reports/q3", idQ4);
+  const elsewhere = await presentBound("GET", "/reports/q4", idQ4, forQ3.payment);
+  check(
+    elsewhere.type === "payment-error",
+    "a payment made for /reports/q3, presented for /reports/q4 before it settles, is refused",
+  );
+
+  const idA = "pay_a11c3e5f7a9b4d6e8f0a2c4e6a8b0d2f";
+  const idB = "pay_b22d4f6a8c0e4f1a3b5d7f9a1c3e5a7b";
+  const postA = await signBound("POST", "/reports/generate", idA);
+  const postB = await signBound("POST", "/reports/generate", idB);
+  check(
+    postA.requirements.extra.intentSalt !== postB.requirements.extra.intentSalt,
+    "two purchases through one POST endpoint get different salts",
+  );
+  const sentA = await presentBound("POST", "/reports/generate", idA, postA.payment);
+  const sentAgain = await presentBound("POST", "/reports/generate", idA, postA.payment);
+  check(
+    sentA.type === "payment-verified" && sentAgain.type === "payment-verified",
+    "the same payment presented twice at once passes verification both times",
+  );
+  check(claimBound(sentA) === "claimed", "the first claims the purchase");
+  check(claimBound(sentAgain) === "in progress", "the second is refused while the first is running (409)");
+  await serveBound(sentA, { generated: "A" });
+  check(claimBound(sentAgain) === "stored", "and once it is served, the same id gets the stored result");
+
+  // ============================================================================================
+  console.log("\nCase 10: the upfront flow settles before the resource runs");
+  // The same facilitator, counted, so the case can show that upfront never calls /verify.
+  const calls = { verify: 0, settle: 0 };
+  const counted = {
+    verify: (payload: Loose, requirements: Loose) => {
+      calls.verify++;
+      return facilitator.verify(payload, requirements);
+    },
+    settle: (payload: Loose, requirements: Loose) => {
+      calls.settle++;
+      return facilitator.settle(payload, requirements);
+    },
+    getSupported: () => Promise.resolve(facilitator.getSupported()),
+  };
+  const upfront = await makeServer("eip3009", counted, {
+    routes: {
+      "/api/upfront": {
+        accepts: {
+          scheme: "split",
+          payTo: MERCHANT,
+          price: "$0.10",
+          network: NETWORK,
+          extra: { paymentFlow: "upfront" },
+        },
+        description: "Settled before it runs",
+        mimeType: "application/json",
+      },
+    },
+  });
+  const upfrontHttpClient = new x402HTTPClient(eoaClient);
+  const signUpfront = async () => {
+    const challenge = await request(upfront.http, undefined, { path: "/api/upfront" });
+    const paymentRequired = upfrontHttpClient.getPaymentRequiredResponse(
+      (name: string) => challenge.response.headers[name],
+      challenge.response.body,
+    );
+    const payload = (await upfrontHttpClient.createPaymentPayload(paymentRequired)) as Loose;
+    const header = (await upfrontHttpClient.encodePaymentSignatureHeader(payload))["PAYMENT-SIGNATURE"];
+    return { requirements: paymentRequired.accepts[0] as Loose, payload, header };
+  };
+  const presentUpfront = (header: string) => request(upfront.http, header, { path: "/api/upfront" });
+  const decodeReceipt = (headers: Loose) =>
+    JSON.parse(Buffer.from(headers["PAYMENT-RESPONSE"], "base64").toString("utf8"));
+
+  const payer10 = await balance(payer.address);
+  const events10 = (await settledEvents()).length;
+  const paid10 = await signUpfront();
+  check(paid10.requirements.extra.paymentFlow === "upfront", "the 402 offers the upfront flow");
+  const first10 = await presentUpfront(paid10.header);
+  const settled10 = first10.beforeHandlerSettlement?.result;
+  check(
+    first10.type === "payment-verified" && settled10?.success === true && BYTES32.test(settled10.transaction),
+    "the payment is settled before the resource runs",
+  );
+  check(calls.verify === 0 && calls.settle === 1, "the facilitator is asked to settle, never to verify");
+  check((await balance(payer.address)) === payer10 - TOTAL, "the payer paid the total");
+  const after10 = await upfront.http.processSettlement(
+    first10.paymentPayload,
+    first10.paymentRequirements,
+    undefined,
+    undefined,
+    undefined,
+    first10.beforeHandlerSettlement,
+  );
+  check(
+    after10.success === true && calls.settle === 1 && decodeReceipt(after10.headers).transaction === settled10.transaction,
+    "after the resource runs, the response carries that settlement and nothing is settled again",
+  );
+  const failed10 = upfront.http.createFailurePathSettlementHeaders(undefined, first10.beforeHandlerSettlement);
+  check(
+    decodeReceipt(failed10 ?? {}).transaction === settled10.transaction,
+    "if the resource fails after payment, the error still carries the settlement",
+  );
+
+  const again10 = await presentUpfront(paid10.header);
+  check(
+    again10.type === "payment-verified" &&
+      again10.beforeHandlerSettlement?.result.transaction === settled10.transaction &&
+      calls.verify === 0,
+    "the same payment presented again is reported as settled, by the same transaction",
+  );
+  check(
+    (await settledEvents()).length === events10 + 1 && (await balance(payer.address)) === payer10 - TOTAL,
+    "and nothing is settled or charged a second time: serving it again is the merchant's decision",
+  );
+
+  const early10 = await signUpfront();
+  const earlyAuth = early10.payload.payload.authorization;
+  const bystander10 = await mined(
+    await bystander.sendTransaction({
+      to: forwarder,
+      data: encodeSplitSettlement(
+        {
+          asset: USDC,
+          from: earlyAuth.from,
+          payTo: MERCHANT,
+          amount: PRICE + FEE,
+          feeRecipient: FEE_RECIPIENT,
+          feeAmount: FEE,
+          validAfter: BigInt(earlyAuth.validAfter),
+          validBefore: BigInt(earlyAuth.validBefore),
+          intentSalt: early10.requirements.extra.intentSalt,
+          chainId: 1n,
+          forwarder,
+        },
+        early10.payload.payload.signature,
+        "eip3009",
+      ),
+    }),
+  );
+  const early10Result = await presentUpfront(early10.header);
+  check(
+    early10Result.type === "payment-verified" &&
+      early10Result.beforeHandlerSettlement?.result.transaction === bystander10.transactionHash,
+    "a payment someone else settled first is reported as settled, by their transaction",
+  );
+
+  const cancelled10 = await signUpfront();
+  const cancel10 = parseSignature(
+    await payer.signTypedData({
+      domain: { name: "USD Coin", version: "2", chainId: 1, verifyingContract: USDC },
+      types: {
+        CancelAuthorization: [
+          { name: "authorizer", type: "address" },
+          { name: "nonce", type: "bytes32" },
+        ],
+      },
+      primaryType: "CancelAuthorization",
+      message: { authorizer: payer.address, nonce: cancelled10.payload.payload.authorization.nonce },
+    }),
+  );
+  await mined(
+    await bystander.writeContract({
+      ...usdc,
+      functionName: "cancelAuthorization",
+      args: [
+        payer.address,
+        cancelled10.payload.payload.authorization.nonce,
+        Number(cancel10.v ?? BigInt(cancel10.yParity + 27)),
+        cancel10.r,
+        cancel10.s,
+      ],
+    }),
+  );
+  const payerBeforeCancelled = await balance(payer.address);
+  const cancelled10Result = await presentUpfront(cancelled10.header);
+  check(
+    cancelled10Result.type === "payment-error" && (await balance(payer.address)) === payerBeforeCancelled,
+    "a cancelled authorization is refused before the resource runs, and nothing is charged",
   );
 
   check((await balance(forwarder)) === 0n, "the forwarder holds nothing at the end");

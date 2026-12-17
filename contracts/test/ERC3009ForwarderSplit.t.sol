@@ -390,11 +390,11 @@ contract ERC3009ForwarderSplitTest {
     address private feeRecipient;
 
     event Settled(
-        address indexed asset,
+        bytes32 indexed nonce,
         address indexed payTo,
         address indexed feeRecipient,
+        address asset,
         address from,
-        bytes32 nonce,
         uint256 amount,
         uint256 feeAmount
     );
@@ -506,7 +506,7 @@ contract ERC3009ForwarderSplitTest {
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(_PAYER_KEY, digest);
 
         vm.expectEmit(true, true, true, true, address(forwarder));
-        emit Settled(address(token), merchant, feeRecipient, payer, nonce, _MERCHANT_AMOUNT, 0);
+        emit Settled(nonce, merchant, feeRecipient, address(token), payer, _MERCHANT_AMOUNT, 0);
         forwarder.settle(
             IERC3009ForwarderSplit.Split(
                 address(token),
@@ -682,7 +682,7 @@ contract ERC3009ForwarderSplitTest {
             _sign(_PAYER_KEY, payer, merchant, merchant, _FEE_AMOUNT, _SALT);
 
         vm.expectEmit(true, true, true, true, address(forwarder));
-        emit Settled(address(token), merchant, merchant, payer, nonce, _AMOUNT, _FEE_AMOUNT);
+        emit Settled(nonce, merchant, merchant, address(token), payer, _AMOUNT, _FEE_AMOUNT);
         forwarder.settle(
             IERC3009ForwarderSplit.Split(
                 address(token),
@@ -712,7 +712,7 @@ contract ERC3009ForwarderSplitTest {
             _sign(_PAYER_KEY, payer, merchant, address(0), _FEE_AMOUNT, _SALT);
 
         vm.expectEmit(true, true, true, true, address(forwarder));
-        emit Settled(address(token), merchant, submitter, payer, nonce, _AMOUNT, _FEE_AMOUNT);
+        emit Settled(nonce, merchant, submitter, address(token), payer, _AMOUNT, _FEE_AMOUNT);
         vm.prank(submitter);
         forwarder.settle(
             IERC3009ForwarderSplit.Split(
@@ -1059,7 +1059,7 @@ contract ERC3009ForwarderSplitTest {
         (uint8 v, bytes32 r, bytes32 s, bytes32 nonce) = _signDefault();
 
         vm.expectEmit(true, true, true, true, address(forwarder));
-        emit Settled(address(token), merchant, feeRecipient, payer, nonce, _AMOUNT, _FEE_AMOUNT);
+        emit Settled(nonce, merchant, feeRecipient, address(token), payer, _AMOUNT, _FEE_AMOUNT);
         _settleDefault(v, r, s);
     }
 

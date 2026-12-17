@@ -79,22 +79,24 @@ interface IERC3009ForwarderSplit {
     /// @notice Emitted once for each completed settlement.
     /// @dev A forwarder may emit it before it collects and pays. A settlement that fails reverts,
     ///      and the event with it, so the event is only ever seen for a completed settlement.
-    /// @param asset The ERC-3009 token that was paid.
+    /// @param nonce The authorization nonce: the commitment the payer signed. It is computed from
+    ///        `Split.feeRecipient` as given, so from the zero address where that was given.
+    ///        Indexed, so a settlement can be found by its commitment alone; at most one
+    ///        `Settled` is ever emitted for a nonce.
     /// @param payTo The merchant, who received `amount` less the fee paid.
     /// @param feeRecipient The address that received the fee. When `Split.feeRecipient` was
     ///        the zero address, this is the caller of `settle`, not the zero address.
+    /// @param asset The ERC-3009 token that was paid. Not indexed: the nonce already commits to it.
     /// @param from The payer, who signed the authorization.
-    /// @param nonce The authorization nonce: the commitment the payer signed. It is computed from
-    ///        `Split.feeRecipient` as given, so from the zero address where that was given.
     /// @param amount The total collected from `from` and paid out, in base units of `asset`.
     /// @param feeAmount The fee paid to `feeRecipient`, in base units of `asset`: at most
     ///        `Split.feeAmount`. May be zero.
     event Settled(
-        address indexed asset,
+        bytes32 indexed nonce,
         address indexed payTo,
         address indexed feeRecipient,
+        address asset,
         address from,
-        bytes32 nonce,
         uint256 amount,
         uint256 feeAmount
     );
@@ -323,7 +325,7 @@ contract ERC3009ForwarderSplit is IERC3009ForwarderSplit, IERC165 {
         feeRecipient = split.feeRecipient == address(0) ? msg.sender : split.feeRecipient;
 
         emit Settled(
-            split.asset, split.payTo, feeRecipient, split.from, nonce, split.amount, split.feeAmount
+            nonce, split.payTo, feeRecipient, split.asset, split.from, split.amount, split.feeAmount
         );
     }
 

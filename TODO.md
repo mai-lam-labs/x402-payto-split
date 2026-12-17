@@ -5,7 +5,7 @@ the source and the tests, not proof.
 
 ## Verified
 
-Both commands run offline in the pinned container, last on 2026-12-03, and the CI workflow runs
+Both commands run offline in the pinned container, last on 2026-12-17, and the CI workflow runs
 them on every push:
 
 - `make check` exits 0: tool and vendor checksums; formatting; deployment and vector staleness;
@@ -25,8 +25,9 @@ Not repeated for the current state: a run from a copy with no caches.
       implementation. This repository pins it.
 - [x] The specification PR is
       [x402 PR #4532](https://github.com/x402-foundation/x402/pull/4532), linked from #937 and
-      #2886. Its commit carries the EIP-712 commitment, its description cites v0.2.0, and it is
-      ready for review. The author of #2886 offered to close it in #4532's favour.
+      #2886. Its commit carries the EIP-712 commitment and, from revision r3, idempotent settlement
+      and the intent salt ([#4](https://github.com/mai-lam-labs/x402-payto-split/issues/4)). Its
+      description cites v0.4.0. The author of #2886 offered to close it in #4532's favour.
 - [ ] Where the forwarder lives is for the maintainers to decide: this repository, referenced by
       address as `auth-capture` references its escrow, or upstream's contract tree with the
       implementation PR.
@@ -41,6 +42,12 @@ Not repeated for the current state: a run from a copy with no caches.
       names, with `amount` as the total
       ([issue #1](https://github.com/mai-lam-labs/x402-payto-split/issues/1)). The contract, the
       SDK, the vectors and the specification agree, and a review found no blocking issue.
+- [x] A payment is settled when the forwarder's `Settled` log for its nonce exists, whoever
+      submitted it, and settlement reports it the same way every time it is asked. The forwarder's
+      `authorizationState` check is invariant 7, `Settled` indexes the nonce, and the resource
+      server sets `extra.intentSalt`, its reference for the purchase
+      ([#4](https://github.com/mai-lam-labs/x402-payto-split/issues/4)). The contract, the SDK, the
+      vectors and the specification agree.
 - [ ] The reference implementation's address and runtime code hash are "to be determined". Before
       finalization: rebuild, regenerate the address, hashes and vectors, and put both values into
       the specification.
@@ -71,9 +78,21 @@ Not repeated for the current state: a run from a copy with no caches.
 - [x] `extra.assetTransferMethod` (`eip3009`, `eip3009-bytes`) replaces `extra.signatureFormat`
       in the SDK, vectors and e2e. The vector labels `vrs`, `bytes` and `submitter`, and the file
       `erc3009-forwarder-split.bytes.json`, keep their names.
-- [x] The receipt must carry the token's `AuthorizationUsed` for the payer and nonce, and a
-      `Settled` that satisfies invariant 4: exactly the committed total, and at most the committed
-      fee.
+- [x] The receipt must carry a `Settled` that satisfies invariant 4: exactly the committed total,
+      and at most the committed fee. On a used nonce, before broadcasting or after its own
+      transaction reverts, the facilitator finds the forwarder's `Settled` log by the nonce and
+      reports that transaction, and otherwise reports the authorization used.
+- [x] The server issues a random intent salt for each 402 and adopts the one a payment echoes; an
+      optional function supplies it instead. This needs the payment in the scheme's hook on a paid
+      request, which the x402 core's HTTP server did not pass: the fork passes it, a one-line core
+      change with a test, which an upstream implementation PR carries.
+- [x] The facilitator searches for a `Settled` log over the payment's validity window, bounded by
+      its `maxValiditySeconds`, turned into blocks with the chain's block time and asked for in
+      pages that fit RPC limits. A failed lookup reports `invalid_split_evm_settlement_unknown`.
+- [x] Both payment flows: the server declares `upfront` as well as `authorization`, as `exact`'s
+      does. The end-to-end suite covers `upfront`.
+- [ ] A resource server's claim on a payment, its result store and the `Idempotency-Key` salt are
+      in the end-to-end suite only, not in a framework package.
 - [ ] The resource server reads `/supported` when it is initialized and does not refresh it. A
       schedule that changes between the 402 response and the paid request makes the payment fail
       to match.
@@ -108,12 +127,13 @@ Deliberate for a reference implementation:
 
 ## Deployment
 
-- [x] Release [v0.3.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.3.0)
+- [x] Release [v0.4.0](https://github.com/mai-lam-labs/x402-payto-split/releases/tag/v0.4.0)
       publishes the deployment files, ABI, runtime code, solc standard JSON input, vectors and
       specification, with attested build provenance. It is an immutable pre-release with a
-      release attestation, as v0.2.0 is. It supersedes v0.2.0, whose forwarder does not check
-      `authorizationState` before collecting, and v0.1.0, which predates the EIP-712 commitment
-      and immutable releases.
+      release attestation, as v0.2.0 and v0.3.0 are. It supersedes v0.3.0, whose specification
+      reports a payment settled by another party as failed and whose `Settled` event does not
+      index the nonce; v0.2.0, whose forwarder does not check `authorizationState` before
+      collecting; and v0.1.0, which predates the EIP-712 commitment and immutable releases.
 - [ ] A networked, explicit Make target that checks the factory and the forwarder's runtime code
       on a given RPC endpoint, without host tools or secrets.
 - [ ] The supported chains, with the deterministic deployment proxy confirmed on each.
